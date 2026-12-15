@@ -63,21 +63,28 @@ const frame = $('viewer-frame');
 // 3. Clinical logic (EUCAST v16.1 / CLSI M100 + Intrinsic Resistance)
 // ============================================================================
 function baseCode(code) {
-  const head = String(code || '').split(/[-_]/)[0].trim().toUpperCase().replace(/\d+$/, '');
+  const rawUp = String(code || '').trim().toUpperCase();
+  if (CODE_ALIASES[rawUp]) return CODE_ALIASES[rawUp];
+  const stripped = rawUp.replace(/[-_]\d+$/, '');
+  if (CODE_ALIASES[stripped]) return CODE_ALIASES[stripped];
+  const head = rawUp.split(/[-_]/)[0].replace(/\d+$/, '');
   return CODE_ALIASES[head] || head;
 }
 
 function normalizeGroup(groupOrOrg) {
-  const low = String(groupOrOrg || '').toLowerCase();
+  const low = String(groupOrOrg || '').trim().toLowerCase();
   if (low.includes('staph')) return 'Staphylococcus';
   if (low.includes('pseudo')) return 'Pseudomonas';
   if (low.includes('enterococ')) return 'Enterococcus';
   if (low.includes('acineto')) return 'Acinetobacter';
+  if (low.includes('pneumo')) return 'S.pneumoniae';
+  if (low.includes('influenzae') || low.includes('haemophilus')) return 'H.influenzae';
+  if (low.includes('streptococ')) return 'Streptococcus A,B,C,G';
   return 'Enterobacterales';
 }
 
 function breakpointFor(disc) {
-  const drug = DRUGS[disc.key];
+  const drug = DRUGS[disc.key] || DRUGS[baseCode(disc.code)];
   if (!drug) return null;
   const std = (state.standard || 'EUCAST').toLowerCase();
   const group = normalizeGroup(state.group || state.organism);
@@ -135,7 +142,7 @@ function evaluate(disc) {
 }
 
 function bpText(disc) {
-  const drug = DRUGS[disc.key];
+  const drug = DRUGS[disc.key] || DRUGS[baseCode(disc.code)];
   const bp = breakpointFor(disc);
   const std = state.standard || 'EUCAST';
   const group = normalizeGroup(state.group || state.organism);

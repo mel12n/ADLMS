@@ -15,7 +15,7 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 if str(BASE_DIR) not in sys.path:
@@ -215,11 +215,127 @@ CAT_LABELS = {
 }
 
 
-def canonical_code(raw_code: str) -> str:
-    """Normalize a raw disk label such as ``'am_10'``, ``'AMP-10'``, ``'tpz_36'`` to canonical EUCAST code."""
-    clean = re.split(r"[-_]", (raw_code or "").strip().upper())[0]
+WHONET_CODE_COLUMNS: Tuple[str, ...] = (
+    "WHONET_ABX_CODE",
+    "WHO_CODE",
+    "DIN_CODE",
+    "JAC_CODE",
+    "EUCAST_CODE",
+)
+
+_CACHED_ALIASES: Optional[Dict[str, str]] = None
+
+
+def _default_known_codes() -> Set[str]:
+    return (
+        {code for _, code, _, _, _ in EUCAST_AGENT_CATALOG}
+        | set(EXTRA_DRUG_METADATA.keys())
+        | set(CLSI_REFERENCE.keys())
+    )
+
+
+def _build_whonet_aliases(
+    whonet_path: Path = DEFAULT_WHONET_PATH,
+    known_codes: Optional[Set[str]] = None,
+) -> Dict[str, str]:
+    """Expand ``CODE_ALIASES`` with unambiguous WHONET/WHO/DIN/JAC/EUCAST codes from ``whonet_antibiotics.txt``."""
+    merged: Dict[str, str] = dict(CODE_ALIASES)
+    if not whonet_path.is_file():
+        return merged
+
+    known = known_codes if known_codes is not None else _default_known_codes()
+    atc_to_code: Dict[str, str] = {}
+    for _, code, _, atc, _ in EUCAST_AGENT_CATALOG:
+        if atc:
+            atc_to_code.setdefault(atc.upper(), code)
+    for code, meta in EXTRA_DRUG_METADATA.items():
+        atc = (meta.get("atc") or "").strip().upper()
+        if atc:
+            atc_to_code.setdefault(atc, code)
+
+    direct_cands: Dict[str, Set[str]] = {}
+    head_cands: Dict[str, Set[str]] = {}
+
+    with whonet_path.open("r", encoding="utf-8", errors="ignore") as f:
+        reader = csv.DictReader(f, delimiter="\t")
+        for row in reader:
+            canon: Optional[str] = None
+            for col in ("EUCAST_CODE", "WHONET_ABX_CODE"):
+                raw_val = (row.get(col) or "").strip().upper()
+                if not raw_val:
+                    continue
+                mapped = CODE_ALIASES.get(raw_val, raw_val)
+                if mapped in known:
+                    canon = mapped
+                    break
+
+            if not canon:
+                abx_low = re.sub(r"\s+", " ", (row.get("ANTIBIOTIC") or "").strip().lower())
+                for prefix, code, _, _, _ in EUCAST_AGENT_CATALOG:
+                    if abx_low.startswith(prefix):
+                        canon = code
+                        break
+
+            if not canon:
+                atc_val = (row.get("ATC_CODE") or "").strip().upper()
+                if atc_val and atc_val in atc_to_code:
+                    canon = atc_to_code[atc_val]
+
+            if not canon:
+                continue
+
+            for col in WHONET_CODE_COLUMNS:
+                val = (row.get(col) or "").strip().upper()
+                if not val:
+                    continue
+                if val != canon:
+                    direct_cands.setdefault(val, set()).add(canon)
+                if "-" in val or "_" in val:
+                    head = re.split(r"[-_]", val)[0].strip()
+                    if head and head != canon:
+                        head_cands.setdefault(head, set()).add(canon)
+
+    for alias in sorted(direct_cands):
+        targets = direct_cands[alias]
+        if alias not in merged and alias not in known and len(targets) == 1:
+            merged[alias] = next(iter(targets))
+
+    for head in sorted(head_cands):
+        targets = head_cands[head]
+        if (
+            head not in merged
+            and head not in known
+            and head not in direct_cands
+            and len(targets) == 1
+        ):
+            merged[head] = next(iter(targets))
+
+    return merged
+
+
+def get_code_aliases(
+    whonet_path: Path = DEFAULT_WHONET_PATH,
+    force_reload: bool = False,
+) -> Dict[str, str]:
+    """Return cached WHONET + EUCAST alias map."""
+    global _CACHED_ALIASES
+    if _CACHED_ALIASES is None or force_reload:
+        _CACHED_ALIASES = _build_whonet_aliases(whonet_path=whonet_path)
+    return _CACHED_ALIASES
+
+
+def canonical_code(raw_code: str, aliases: Optional[Dict[str, str]] = None) -> str:
+    """Normalize a raw disk label such as ``'am_10'``, ``'AMP-10'``, ``'AMPC-CVA'`` to canonical EUCAST code."""
+    alias_map = aliases if aliases is not None else get_code_aliases()
+    raw_up = (raw_code or "").strip().upper()
+    if raw_up in alias_map:
+        return alias_map[raw_up]
+    stripped = re.sub(r"[-_]\d+$", "", raw_up)
+    if stripped in alias_map:
+        return alias_map[stripped]
+    clean = re.split(r"[-_]", raw_up)[0]
     clean = re.sub(r"\d+$", "", clean)
-    return CODE_ALIASES.get(clean, clean)
+    return alias_map.get(clean, clean)
 
 
 def normalize_group(group_or_organism: str) -> str:
@@ -305,20 +421,24 @@ def _match_agent_to_code(agent_text: str) -> Optional[Tuple[str, str, str, str]]
     return None
 
 
-def _load_whonet_metadata(whonet_path: Path) -> Dict[str, Dict[str, str]]:
+def _load_whonet_metadata(
+    whonet_path: Path,
+    aliases: Optional[Dict[str, str]] = None,
+) -> Dict[str, Dict[str, str]]:
     meta: Dict[str, Dict[str, str]] = {}
     if not whonet_path.is_file():
         return meta
+    alias_map = aliases if aliases is not None else _build_whonet_aliases(whonet_path)
     with whonet_path.open("r", encoding="utf-8", errors="ignore") as f:
         reader = csv.DictReader(f, delimiter="\t")
         for row in reader:
             if (row.get("HUMAN") or "").strip().upper() != "X":
                 continue
-            for col in ("EUCAST_CODE", "WHONET_ABX_CODE"):
+            for col in WHONET_CODE_COLUMNS:
                 raw_c = (row.get(col) or "").strip().upper()
                 if not raw_c:
                     continue
-                code = canonical_code(raw_c)
+                code = canonical_code(raw_c, aliases=alias_map)
                 if code not in meta:
                     meta[code] = {
                         "whonet_name": (row.get("ANTIBIOTIC") or "").strip(),
@@ -425,11 +545,13 @@ def parse_eucast_xlsx(
     for clsi_code in CLSI_REFERENCE:
         ensure_drug(clsi_code)
 
+    merged_aliases = _build_whonet_aliases(whonet_path, set(drugs.keys()))
+
     return {
         "version": "EUCAST v16.1 (2026-06-24) + CLSI M100",
         "source_file": xlsx_path.name,
         "groups": list(TARGET_SHEETS),
-        "aliases": CODE_ALIASES,
+        "aliases": merged_aliases,
         "drugs": drugs,
     }
 
@@ -459,7 +581,7 @@ def evaluate_susceptibility(
 ) -> Dict[str, Any]:
     """Evaluate a disk diffusion zone diameter (mm) into S / I / R / NA with EUCAST v16.1 + intrinsic rules."""
     db = db or get_breakpoint_db()
-    code = canonical_code(abx_code)
+    code = canonical_code(abx_code, aliases=db.get("aliases"))
     std = (standard or "EUCAST").upper()
     if std not in {"EUCAST", "CLSI"}:
         std = "EUCAST"
