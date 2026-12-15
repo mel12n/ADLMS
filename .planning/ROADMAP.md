@@ -29,7 +29,7 @@
 
 ---
 
-## Milestone 1.5: DeepHalo Mobile User UI App & Installable PWA (Parallel Track during Dataset Labeling) — [PAUSED: Phases 2.8–2.10 pending; superseded as current by Milestone 1.6]
+## Milestone 1.5: DeepHalo Mobile User UI App & Installable PWA (Parallel Track during Dataset Labeling) — [PAUSED: Phases 2.9–2.10 pending; superseded as current by Milestone 1.6]
 
 > **Design Engineering Skills Contract:** Combines `/gsd-ui-phase` (UI-SPEC design contract), `/impeccable` (`Operate` mode — precision mobile instrument UX, thumb-zone ergonomics, native affordances), and `/design-taste-frontend` (`DESIGN_VARIANCE: 4`, `MOTION_INTENSITY: 4`, `VISUAL_DENSITY: 7` — Clinical Precision Dark Instrument).
 
@@ -38,7 +38,7 @@
   - [x] Implement the **Clinical Precision Dark Instrument** mobile token system (obsidian/slate surfaces, `1px` crisp structural hairlines, tabular `JetBrains Mono` readouts, thumb-friendly 46–48 px touch targets, S/I/R semantic accents).
   - [x] Compact mobile fiducial telemetry bar (`6,0 mm` anchor px, $F_{\text{scale}}$ `px/mm`, resolution `mm/px`, synced CLSI/EUCAST toggle).
 
-- [ ] **Phase 2.8: Guided Mobile Camera Capture & Perspective Alignment Assistant**
+- [x] **Phase 2.8: Guided Mobile Camera Capture & Perspective Alignment Assistant** (Completed 2026-12-14 — 2/2 plans, verified 9/9 must-haves)
   - [ ] Dedicated **Capturar** mobile screen supporting live camera preview (`getUserMedia`) and local photo/gallery plate ingestion.
   - [ ] Circular Petri dish alignment reticle with real-time tilt/perspective indicator (device orientation / ellipse eccentricity gauge) and perspective rectification preview.
   - [ ] Pre-capture optical quality checklist (framing, CLAHE illumination check, 6.0 mm disc detection readiness).
