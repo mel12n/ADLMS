@@ -27,12 +27,17 @@
       "number": "10",
       "name": "TR6948 Benchmark & Variant Lock",
       "status": "in_progress"
+    },
+    {
+      "number": "11",
+      "name": "Pipeline Precision Upgrade & Fase 3 Report",
+      "status": "in_progress"
     }
   ],
   "next": {
-    "command": "/gsd-progress",
-    "label": "Show progress",
-    "reason": "Unsure of state — showing progress"
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step (plan phase 2.9)",
+    "reason": "Phase 7 of 17 — needs a plan"
   },
-  "updated_at": "2026-11-27T12:08:05.916Z"
+  "updated_at": "2026-12-15T00:49:16.897Z"
 }

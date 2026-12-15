@@ -1,0 +1,280 @@
+{
+  "plates": [
+    {
+      "plate": "IMG20230320104650",
+      "width": 1228,
+      "height": 1260,
+      "disk_count": 12,
+      "median_px": 57.27,
+      "median_std_pct": 2.91,
+      "ols_std_pct": 2.67,
+      "huber_std_pct": 2.79,
+      "ransac_std_pct": 3.03,
+      "huber_tilt_pct": 3.15,
+      "ransac_tilt_pct": 4.8,
+      "huber_fallback": false,
+      "huber_outliers": [
+        0
+      ],
+      "ransac_outliers": [
+        0
+      ]
+    },
+    {
+      "plate": "IMG20230323110805",
+      "width": 2922,
+      "height": 3017,
+      "disk_count": 13,
+      "median_px": 133.83,
+      "median_std_pct": 1.51,
+      "ols_std_pct": 1.47,
+      "huber_std_pct": 1.49,
+      "ransac_std_pct": 1.58,
+      "huber_tilt_pct": 1.5,
+      "ransac_tilt_pct": 2.49,
+      "huber_fallback": false,
+      "huber_outliers": [],
+      "ransac_outliers": []
+    },
+    {
+      "plate": "IMG20230323111120",
+      "width": 3013,
+      "height": 3000,
+      "disk_count": 12,
+      "median_px": 138.06,
+      "median_std_pct": 3.74,
+      "ols_std_pct": 2.52,
+      "huber_std_pct": 2.52,
+      "ransac_std_pct": 2.68,
+      "huber_tilt_pct": 8.57,
+      "ransac_tilt_pct": 6.63,
+      "huber_fallback": false,
+      "huber_outliers": [],
+      "ransac_outliers": []
+    },
+    {
+      "plate": "IMG20230323111143",
+      "width": 2969,
+      "height": 3000,
+      "disk_count": 12,
+      "median_px": 133.04,
+      "median_std_pct": 7.74,
+      "ols_std_pct": 6.21,
+      "huber_std_pct": 6.21,
+      "ransac_std_pct": 10.29,
+      "huber_tilt_pct": 14.29,
+      "ransac_tilt_pct": 36.8,
+      "huber_fallback": false,
+      "huber_outliers": [
+        0,
+        4,
+        7,
+        9
+      ],
+      "ransac_outliers": [
+        3,
+        6,
+        7,
+        9
+      ]
+    },
+    {
+      "plate": "IMG20230324104554",
+      "width": 2825,
+      "height": 2835,
+      "disk_count": 12,
+      "median_px": 125.7,
+      "median_std_pct": 3.96,
+      "ols_std_pct": 2.08,
+      "huber_std_pct": 2.08,
+      "ransac_std_pct": 2.21,
+      "huber_tilt_pct": 10.44,
+      "ransac_tilt_pct": 11.28,
+      "huber_fallback": false,
+      "huber_outliers": [],
+      "ransac_outliers": []
+    },
+    {
+      "plate": "IMG20230326090251",
+      "width": 4000,
+      "height": 3000,
+      "disk_count": 11,
+      "median_px": 121.06,
+      "median_std_pct": 3.24,
+      "ols_std_pct": 3.08,
+      "huber_std_pct": 3.08,
+      "ransac_std_pct": 4.08,
+      "huber_tilt_pct": 3.1,
+      "ransac_tilt_pct": 6.31,
+      "huber_fallback": false,
+      "huber_outliers": [],
+      "ransac_outliers": [
+        2,
+        6,
+        8
+      ]
+    },
+    {
+      "plate": "IMG20230327095210",
+      "width": 4000,
+      "height": 3000,
+      "disk_count": 13,
+      "median_px": 114.05,
+      "median_std_pct": 4.85,
+      "ols_std_pct": 4.11,
+      "huber_std_pct": 4.17,
+      "ransac_std_pct": 4.62,
+      "huber_tilt_pct": 6.24,
+      "ransac_tilt_pct": 3.27,
+      "huber_fallback": false,
+      "huber_outliers": [
+        11
+      ],
+      "ransac_outliers": [
+        1,
+        3,
+        11
+      ]
+    },
+    {
+      "plate": "IMG_20230305_154552",
+      "width": 2704,
+      "height": 2732,
+      "disk_count": 8,
+      "median_px": 116.01,
+      "median_std_pct": 2.0,
+      "ols_std_pct": 1.85,
+      "huber_std_pct": 1.85,
+      "ransac_std_pct": 2.1,
+      "huber_tilt_pct": 2.31,
+      "ransac_tilt_pct": 4.59,
+      "huber_fallback": false,
+      "huber_outliers": [],
+      "ransac_outliers": []
+    },
+    {
+      "plate": "IMG_20230305_154700",
+      "width": 2691,
+      "height": 2704,
+      "disk_count": 12,
+      "median_px": 117.69,
+      "median_std_pct": 4.11,
+      "ols_std_pct": 3.74,
+      "huber_std_pct": 3.75,
+      "ransac_std_pct": 3.75,
+      "huber_tilt_pct": 4.9,
+      "ransac_tilt_pct": 5.2,
+      "huber_fallback": false,
+      "huber_outliers": [
+        11
+      ],
+      "ransac_outliers": [
+        7,
+        8,
+        11
+      ]
+    },
+    {
+      "plate": "IMG_20230313_102655",
+      "width": 2874,
+      "height": 2895,
+      "disk_count": 12,
+      "median_px": 123.66,
+      "median_std_pct": 2.1,
+      "ols_std_pct": 1.77,
+      "huber_std_pct": 1.79,
+      "ransac_std_pct": 1.94,
+      "huber_tilt_pct": 3.14,
+      "ransac_tilt_pct": 3.25,
+      "huber_fallback": false,
+      "huber_outliers": [],
+      "ransac_outliers": []
+    },
+    {
+      "plate": "IMG_20230313_102749",
+      "width": 2885,
+      "height": 2919,
+      "disk_count": 11,
+      "median_px": 129.52,
+      "median_std_pct": 8.82,
+      "ols_std_pct": 6.88,
+      "huber_std_pct": 7.47,
+      "ransac_std_pct": 7.7,
+      "huber_tilt_pct": 7.74,
+      "ransac_tilt_pct": 6.35,
+      "huber_fallback": false,
+      "huber_outliers": [
+        10
+      ],
+      "ransac_outliers": [
+        10
+      ]
+    },
+    {
+      "plate": "IMG_20230313_102807",
+      "width": 2960,
+      "height": 2954,
+      "disk_count": 11,
+      "median_px": 129.36,
+      "median_std_pct": 3.29,
+      "ols_std_pct": 2.31,
+      "huber_std_pct": 2.31,
+      "ransac_std_pct": 2.54,
+      "huber_tilt_pct": 7.65,
+      "ransac_tilt_pct": 4.64,
+      "huber_fallback": false,
+      "huber_outliers": [],
+      "ransac_outliers": []
+    },
+    {
+      "plate": "IMG_20230323_111852",
+      "width": 3380,
+      "height": 3000,
+      "disk_count": 12,
+      "median_px": 148.51,
+      "median_std_pct": 4.12,
+      "ols_std_pct": 3.1,
+      "huber_std_pct": 3.1,
+      "ransac_std_pct": 3.49,
+      "huber_tilt_pct": 8.68,
+      "ransac_tilt_pct": 4.56,
+      "huber_fallback": false,
+      "huber_outliers": [
+        5
+      ],
+      "ransac_outliers": [
+        5,
+        11
+      ]
+    }
+  ],
+  "edge_cases": {
+    "few_disks_fallback": true,
+    "few_disks_reason": "too_few_disks (2 < 4)",
+    "collinear_fallback": true,
+    "collinear_reason": "ill_conditioned (svd_ratio=0.0000)",
+    "outlier_test": {
+      "ols_a_b_c": [
+        4.07,
+        -3.08,
+        47.53
+      ],
+      "huber_a_b_c": [
+        4.07,
+        -3.08,
+        45.08
+      ],
+      "ransac_a_b_c": [
+        4.07,
+        -3.08,
+        44.97
+      ],
+      "huber_outliers": [
+        4
+      ],
+      "ransac_outliers": [
+        4
+      ]
+    }
+  }
+}
