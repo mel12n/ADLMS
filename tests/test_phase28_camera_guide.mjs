@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -234,4 +235,56 @@ test('P28-OPTICS-03: buildCaptureFilename formats guided_YYYYMMDD_HHMMSS.jpg det
   const name = guide.buildCaptureFilename(fixedDate);
   assert.equal(name, 'guided_20261215_090407.jpg');
   assert.match(guide.buildCaptureFilename(), /^guided_\d{8}_\d{6}\.jpg$/);
+});
+
+test('P28-WIRING-04: index.html, app.js, camera_capture_ui.js, sw.js, and MainActivity.kt are wired end-to-end', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'mvp_web/index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(ROOT, 'mvp_web/app.js'), 'utf8');
+  const ui = fs.readFileSync(path.join(ROOT, 'mvp_web/camera_capture_ui.js'), 'utf8');
+  const sw = fs.readFileSync(path.join(ROOT, 'mvp_web/sw.js'), 'utf8');
+  const kt = fs.readFileSync(
+    path.join(ROOT, 'android/app/src/main/java/cl/unab/adlms/deephalo/MainActivity.kt'),
+    'utf8',
+  );
+
+  for (const id of [
+    'btn-upload',
+    'btn-upload-right',
+    'file-input',
+    'btn-guided-capture',
+    'camera-modal',
+    'cam-pill-framing',
+    'cam-pill-light',
+    'cam-pill-level',
+    'camera-bubble',
+    'btn-camera-shutter',
+  ]) {
+    assert.ok(html.includes(id), `index.html missing #${id}`);
+  }
+
+  const guideScriptIdx = html.indexOf('camera_guide.js');
+  const uiScriptIdx = html.indexOf('camera_capture_ui.js');
+  const appScriptIdx = html.indexOf('app.js');
+  assert.ok(guideScriptIdx !== -1 && uiScriptIdx !== -1 && appScriptIdx !== -1);
+  assert.ok(guideScriptIdx < uiScriptIdx && uiScriptIdx < appScriptIdx);
+
+  assert.ok(app.includes('btn-guided-capture'));
+  assert.ok(app.includes('ADLMS_CAMERA_CAPTURE_UI'));
+  assert.ok(app.includes('loadUpload'));
+
+  assert.ok(ui.includes("facingMode: { ideal: 'environment' }"));
+  assert.equal(ui.includes('exact'), false);
+  assert.ok(ui.includes('requestPermission'));
+  assert.ok(ui.includes('visibilitychange'));
+  assert.ok(ui.includes('ADLMS_IMAGE_SCALER'));
+  assert.ok(ui.includes('toBlob'));
+
+  assert.ok(sw.includes('./camera_guide.js'));
+  assert.ok(sw.includes('./camera_capture_ui.js'));
+
+  assert.ok(kt.includes('onPermissionRequest'));
+  assert.ok(kt.includes('onPermissionRequestCanceled'));
+  assert.ok(kt.includes('EdgeAssetClient.ASSET_DOMAIN'));
+  assert.ok(kt.includes('RESOURCE_VIDEO_CAPTURE'));
+  assert.ok(kt.includes('mediaPlaybackRequiresUserGesture = false'));
 });
