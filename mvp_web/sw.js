@@ -1,4 +1,4 @@
-const CACHE_NAME = 'deephalo-adlms-v1.8-camera-guide';
+const CACHE_NAME = 'deephalo-adlms-v1.9-camera-guide';
 const PRECACHE_ASSETS = [
   './',
   './index.html',

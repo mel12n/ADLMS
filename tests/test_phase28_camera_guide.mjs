@@ -251,8 +251,8 @@ test('P28-WIRING-04: index.html, app.js, camera_capture_ui.js, sw.js, and MainAc
     'btn-upload',
     'btn-upload-right',
     'file-input',
-    'btn-guided-capture',
     'camera-modal',
+    'btn-camera-gallery-alt',
     'cam-pill-framing',
     'cam-pill-light',
     'cam-pill-level',
@@ -268,7 +268,7 @@ test('P28-WIRING-04: index.html, app.js, camera_capture_ui.js, sw.js, and MainAc
   assert.ok(guideScriptIdx !== -1 && uiScriptIdx !== -1 && appScriptIdx !== -1);
   assert.ok(guideScriptIdx < uiScriptIdx && uiScriptIdx < appScriptIdx);
 
-  assert.ok(app.includes('btn-guided-capture'));
+  assert.ok(app.includes('openGuidedCapture'));
   assert.ok(app.includes('ADLMS_CAMERA_CAPTURE_UI'));
   assert.ok(app.includes('loadUpload'));
 

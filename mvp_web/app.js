@@ -1094,24 +1094,22 @@ function initPanelControls() {
   $('slider-gradcam').addEventListener('input', (e) => { state.camAlpha = parseFloat(e.target.value); rebuildBase(); render(); });
   $('btn-reset-zoom').addEventListener('click', resetView);
 
-  $('btn-upload').addEventListener('click', () => $('file-input').click());
+  const openGuidedCapture = () => {
+    if (window.ADLMS_CAMERA_CAPTURE_UI && typeof window.ADLMS_CAMERA_CAPTURE_UI.open === 'function') {
+      window.ADLMS_CAMERA_CAPTURE_UI.open({
+        onCapture: (file) => loadUpload(file),
+        onFallbackGallery: () => $('file-input').click(),
+      });
+      return;
+    }
+    showToast('Captura guiada no disponible; abriendo galería');
+    $('file-input').click();
+  };
+
+  $('btn-upload').addEventListener('click', openGuidedCapture);
   const btnUploadRight = $('btn-upload-right');
-  if (btnUploadRight) btnUploadRight.addEventListener('click', () => $('file-input').click());
+  if (btnUploadRight) btnUploadRight.addEventListener('click', openGuidedCapture);
   $('file-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) loadUpload(f); e.target.value = ''; });
-  const btnGuidedCapture = $('btn-guided-capture');
-  if (btnGuidedCapture) {
-    btnGuidedCapture.addEventListener('click', () => {
-      if (window.ADLMS_CAMERA_CAPTURE_UI && typeof window.ADLMS_CAMERA_CAPTURE_UI.open === 'function') {
-        window.ADLMS_CAMERA_CAPTURE_UI.open({
-          onCapture: (file) => loadUpload(file),
-          onFallbackGallery: () => $('file-input').click(),
-        });
-      } else {
-        showToast('Captura guiada no disponible; abriendo galería');
-        $('file-input').click();
-      }
-    });
-  }
 
   const btnLayoutSingle = $('btn-layout-single');
   const btnLayoutTwin = $('btn-layout-twin');
