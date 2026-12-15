@@ -1,21 +1,41 @@
 package cl.unab.adlms.deephalo
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.webkit.ConsoleMessage
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var fileChooserHelper: FileChooserHelper
     private lateinit var exportBridge: ExportBridge
     private var webView: WebView? = null
+    private var pendingWebPermissionRequest: PermissionRequest? = null
+
+    private val webCameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val req = pendingWebPermissionRequest
+        pendingWebPermissionRequest = null
+        if (req != null) {
+            if (granted) {
+                req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+            } else {
+                req.deny()
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,6 +52,7 @@ class MainActivity : ComponentActivity() {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = true
+            settings.mediaPlaybackRequiresUserGesture = false
             webViewClient = EdgeAssetClient(this@MainActivity) { recreateWebView() }
             webChromeClient = object : WebChromeClient() {
                 override fun onShowFileChooser(
@@ -39,6 +60,35 @@ class MainActivity : ComponentActivity() {
                     filePathCallback: ValueCallback<Array<Uri>>?,
                     fileChooserParams: FileChooserParams?,
                 ): Boolean = fileChooserHelper.onShowFileChooser(filePathCallback)
+
+                override fun onPermissionRequest(request: PermissionRequest?) {
+                    if (request == null) return
+                    val validOrigin = request.origin?.host == EdgeAssetClient.ASSET_DOMAIN
+                    val wantsVideo = request.resources?.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE) == true
+                    if (!validOrigin || !wantsVideo) {
+                        request.deny()
+                        return
+                    }
+                    runOnUiThread {
+                        val hasCam = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.CAMERA,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasCam) {
+                            request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                        } else {
+                            pendingWebPermissionRequest?.deny()
+                            pendingWebPermissionRequest = request
+                            webCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    }
+                }
+
+                override fun onPermissionRequestCanceled(request: PermissionRequest?) {
+                    if (request != null && pendingWebPermissionRequest == request) {
+                        pendingWebPermissionRequest = null
+                    }
+                }
 
                 override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                     val msg = consoleMessage?.message() ?: return false
@@ -91,6 +141,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        pendingWebPermissionRequest?.deny()
+        pendingWebPermissionRequest = null
         webView?.destroy()
         webView = null
         super.onDestroy()
