@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spike 006 — Browser Disk OCR Demo (Tesseract.js + WHONET/EUCAST)</title>
+  <style>
+    :root { --bg:#0b1220; --card:#131c2e; --line:#263248; --text:#e2e8f0; --muted:#94a3b8; --accent:#14b8a6; --ok:#10b981; --warn:#f59e0b; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); padding:16px; }
+    header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px; }
+    h1 { font-size:18px; margin:0; }
+    .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    select, button { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 12px; font-size:13px; cursor:pointer; }
+    button.primary { background:var(--accent); color:#042f2e; font-weight:700; border-color:transparent; }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    .status { font-size:13px; color:var(--muted); margin-bottom:12px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px; }
+    .disk-card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px; display:flex; gap:10px; align-items:center; }
+    .disk-card canvas { width:72px; height:72px; border-radius:8px; background:#000; flex-shrink:0; }
+    .meta { min-width:0; font-size:12px; }
+    .code { font-size:15px; font-weight:700; color:var(--ok); }
+    .code.unk { color:var(--warn); }
+    .raw { color:var(--muted); font-family:monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .log-box { margin-top:20px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+    pre { max-height:180px; overflow:auto; font-size:11px; color:var(--muted); margin:8px 0 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Spike 006 — OCR Ligero en Navegador (Tesseract.js + WHONET/EUCAST)</h1>
+    <div class="controls">
+      <select id="plate-select"></select>
+      <select id="mode-select">
+        <option value="fast">4 ángulos rápidos (0°, 180°, 90°, 270°)</option>
+        <option value="full">12 ángulos (0°–330° cada 30°)</option>
+      </select>
+      <button id="btn-run" class="primary">Ejecutar OCR en discos</button>
+      <button id="btn-export">Exportar Log JSON</button>
+    </div>
+  </header>
+
+  <div class="status" id="status">Listo. Selecciona una placa y pulsa "Ejecutar OCR en discos".</div>
+  <div class="grid" id="grid"></div>
+
+  <div class="log-box">
+    <strong>Registro forense (observabilidad)</strong>
+    <pre id="log-pre">[]</pre>
+  </div>
+
+  <script src="../../../mvp_web/breakpoints_data.js"></script>
+  <script src="../../../mvp_web/plates_data.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script>
+    const logs = [];
+    const statusEl = document.getElementById('status');
+    const gridEl = document.getElementById('grid');
+    const logPre = document.getElementById('log-pre');
+    const plateSel = document.getElementById('plate-select');
+    const modeSel = document.getElementById('mode-select');
+    const btnRun = document.getElementById('btn-run');
+
+    function logEvent(tag, msg, extra) {
+      logs.push({ ts: new Date().toISOString(), tag, msg, ...(extra || {}) });
+      logPre.textContent = JSON.stringify(logs.slice(-25), null, 2);
+    }
+
+    const plates = window.ADLMS_PLATES || [];
+    plates.forEach((p, idx) => {
+      const opt = document.createElement('option');
+      opt.value = idx;
+      opt.textContent = p.title || p.id || `Placa ${idx + 1}`;
+      plateSel.appendChild(opt);
+    });
+
+    function buildDict() {
+      const bp = window.ADLMS_BREAKPOINTS || {};
+      const drugs = bp.drugs || {};
+      const aliases = bp.aliases || {};
+      const map = new Map();
+      Object.keys(drugs).forEach((k) => map.set(k.toUpperCase(), k.toUpperCase()));
+      Object.entries(aliases).forEach(([k, v]) => {
+        if (drugs[v]) map.set(k.toUpperCase(), v.toUpperCase());
+      });
+      return { map, drugs };
+    }
+
+    function matchStrict(rawText, conf, dict) {
+      const swaps = { '0':'O','O':'0','1':'I','I':'1','L':'I','5':'S','S':'5','8':'B','B':'8','Q':'O','D':'O' };
+      const clean = String(rawText || '').toUpperCase().replace(/[^A-Z0-9\s]/g, ' ');
+      const parts = clean.split(/\s+/).filter(Boolean);
+      let best = null;
+      for (const part of parts) {
+        const alpha = part.replace(/\d+$/, '');
+        if (!alpha) continue;
+        const cands = new Set([part, alpha]);
+        for (let i = 0; i < alpha.length; i++) {
+          if (swaps[alpha[i]]) cands.add(alpha.slice(0, i) + swaps[alpha[i]] + alpha.slice(i + 1));
+        }
+        for (const c of cands) {
+          if (!dict.map.has(c)) continue;
+          if (c.length === 1 && (conf < 0.65 || parts.length > 2)) continue;
+          const score = (c === part || c === alpha ? 0.70 : 0.58) + (c.length >= 3 ? 0.30 : (c.length === 2 ? 0.18 : 0));
+          if (!best || score > best.score) best = { canonical: dict.map.get(c), score };
+        }
+      }
+      return best;
+    }
+
+    function drawRotatedCrop(img, cx, cy, r, angleDeg, outCanvas) {
+      const size = 192;
+      outCanvas.width = size;
+      outCanvas.height = size;
+      const ctx = outCanvas.getContext('2d');
+      ctx.fillStyle = '#f5f5f5';
+      ctx.fillRect(0, 0, size, size);
+      ctx.save();
+      ctx.translate(size / 2, size / 2);
+      ctx.rotate((angleDeg * Math.PI) / 180);
+      const pad = r * 0.85;
+      ctx.filter = 'grayscale(100%) contrast(155%)';
+      ctx.drawImage(img, cx - pad, cy - pad, pad * 2, pad * 2, -size * 0.42, -size * 0.42, size * 0.84, size * 0.84);
+      ctx.restore();
+    }
+
+    btnRun.addEventListener('click', async () => {
+      const plate = plates[Number(plateSel.value)];
+      if (!plate) return;
+      btnRun.disabled = true;
+      gridEl.innerHTML = '';
+      const dict = buildDict();
+      const angles = modeSel.value === 'fast'
+        ? [0, 180, 90, 270]
+        : [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
+
+      statusEl.textContent = 'Cargando imagen y worker Tesseract.js...';
+      logEvent('init', 'Starting OCR run', { plate: plate.id, mode: modeSel.value });
+
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.src = `../../../mvp_web/${plate.image}`;
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+
+      const worker = await Tesseract.createWorker('eng');
+      await worker.setParameters({
+        tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+        tessedit_pageseg_mode: Tesseract.PSM.SINGLE_BLOCK,
+      });
+
+      const discs = plate.discs || [];
+      const rPx = Math.max(18, Math.round(Math.min(img.width, img.height) * 0.032));
+      let hits = 0;
+      const tPlate = performance.now();
+
+      for (let i = 0; i < discs.length; i++) {
+        const d = discs[i];
+        const cx = d.x * img.width;
+        const cy = d.y * img.height;
+        const card = document.createElement('div');
+        card.className = 'disk-card';
+        const cvs = document.createElement('canvas');
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        card.appendChild(cvs);
+        card.appendChild(meta);
+        gridEl.appendChild(card);
+
+        const t0 = performance.now();
+        let best = null;
+        let bestAng = 0;
+        let bestRaw = '';
+
+        for (const ang of angles) {
+          drawRotatedCrop(img, cx, cy, rPx, ang, cvs);
+          const { data } = await worker.recognize(cvs);
+          const conf = (data.confidence || 0) / 100;
+          const m = matchStrict(data.text, conf, dict);
+          if (m) {
+            const combined = m.score * 0.8 + conf * 0.2;
+            if (!best || combined > best.combined) {
+              best = { ...m, combined };
+              bestAng = ang;
+              bestRaw = (data.text || '').trim().replace(/\s+/g, ' ');
+            }
+            if (modeSel.value === 'fast' && m.score >= 0.88 && conf >= 0.45) break;
+          }
+        }
+
+        drawRotatedCrop(img, cx, cy, rPx, bestAng, cvs);
+        const ms = Math.round(performance.now() - t0);
+        const pred = best ? best.canonical : 'UNK';
+        if (pred !== 'UNK') hits++;
+        const drugName = (dict.drugs[pred] && dict.drugs[pred].name) || 'Sin identificar';
+
+        meta.innerHTML = `<div class="code ${pred === 'UNK' ? 'unk' : ''}">${pred} <small>(GT: ${d.code || '?'})</small></div>
+          <div>${drugName}</div>
+          <div class="raw">ang=${bestAng}° | "${bestRaw || '—'}" | ${ms}ms</div>`;
+        logEvent('disk', `Disk ${i + 1}`, { gt: d.code, pred, ang: bestAng, raw: bestRaw, ms });
+        statusEl.textContent = `Procesando disco ${i + 1}/${discs.length}...`;
+      }
+
+      await worker.terminate();
+      const totalMs = Math.round(performance.now() - tPlate);
+      statusEl.textContent = `Completado: ${hits}/${discs.length} identificados (no-UNK) en ${(totalMs / 1000).toFixed(2)} s.`;
+      logEvent('done', 'Plate OCR complete', { hits, total: discs.length, totalMs });
+      btnRun.disabled = false;
+    });
+
+    document.getElementById('btn-export').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(logs, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `spike006-ocr-log-${Date.now()}.json`;
+      a.click();
+    });
+  </script>
+</body>
+</html>
