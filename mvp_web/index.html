@@ -117,6 +117,17 @@
 
           <div class="plate-picker" id="plate-picker" role="tablist" aria-label="Placas clínicas y pruebas"></div>
 
+          <div class="capture-strip">
+            <button class="btn-guided-capture" id="btn-guided-capture" type="button">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="8" />
+                <circle cx="12" cy="12" r="2.2" />
+                <path d="M12 2v2M12 20v2M2 12h2M20 12h2" />
+              </svg>
+              <span>Capturar con guía</span>
+            </button>
+          </div>
+
           <section class="viewer" aria-label="Visor de placa">
             <div class="viewer-frame" id="viewer-frame">
               <canvas id="plate-canvas" aria-label="Placa de Petri con halos de inhibición"></canvas>
@@ -365,6 +376,44 @@
     </div>
   </div>
 
+  <div class="modal camera-modal" id="camera-modal" hidden>
+    <div class="camera-card" role="dialog" aria-modal="true" aria-label="Captura guiada de placa">
+      <header class="camera-top-bar">
+        <div class="camera-pills" role="status" aria-live="polite">
+          <span class="cam-pill warn" id="cam-pill-framing"><i class="dot"></i><span class="pill-text">Encuadre</span></span>
+          <span class="cam-pill warn" id="cam-pill-light"><i class="dot"></i><span class="pill-text">Luz</span></span>
+          <span class="cam-pill warn" id="cam-pill-level"><i class="dot"></i><span class="pill-text">Nivel &lt;= 5°</span></span>
+        </div>
+        <button class="icon-btn" id="btn-camera-close" type="button" aria-label="Cerrar cámara">×</button>
+      </header>
+
+      <div class="camera-viewport">
+        <video id="camera-video" autoplay playsinline muted></video>
+        <svg class="camera-reticle-svg" id="camera-reticle-svg" viewBox="0 0 200 200" aria-hidden="true">
+          <circle class="reticle-ring" cx="100" cy="100" r="76" />
+          <circle class="reticle-target" cx="100" cy="100" r="14" />
+          <line class="reticle-cross" x1="100" y1="18" x2="100" y2="30" />
+          <line class="reticle-cross" x1="100" y1="170" x2="100" y2="182" />
+          <line class="reticle-cross" x1="18" y1="100" x2="30" y2="100" />
+          <line class="reticle-cross" x1="170" y1="100" x2="182" y2="100" />
+        </svg>
+        <div class="camera-bubble" id="camera-bubble" aria-hidden="true"></div>
+        <div class="camera-fallback" id="camera-fallback" hidden>
+          <p id="camera-fallback-msg">No se pudo acceder a la cámara.</p>
+          <button class="btn-primary" id="btn-camera-gallery-fallback" type="button">Subir desde galería</button>
+        </div>
+      </div>
+
+      <footer class="camera-footer">
+        <span class="camera-tilt-readout mono" id="camera-tilt-readout">Calibrando…</span>
+        <button class="btn-camera-shutter" id="btn-camera-shutter" type="button" disabled aria-label="Capturar foto de placa">
+          <span class="shutter-core"></span>
+        </button>
+        <button class="btn-ghost btn-camera-alt" id="btn-camera-gallery-alt" type="button">Galería</button>
+      </footer>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="breakpoints_data.js"></script>
@@ -378,6 +427,8 @@
   <script src="inference/edge_detector.js"></script>
   <script src="inference/inference_router.js"></script>
   <script src="telemetry_ui.js"></script>
+  <script src="camera_guide.js"></script>
+  <script src="camera_capture_ui.js"></script>
   <script src="app.js"></script>
 </body>
 
