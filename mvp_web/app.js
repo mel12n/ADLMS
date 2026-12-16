@@ -16,7 +16,7 @@
 // ============================================================================
 const BP_BUNDLE = window.ADLMS_BREAKPOINTS || {};
 const DRUGS = BP_BUNDLE.drugs || {};
-const CODE_ALIASES = BP_BUNDLE.aliases || {};
+const CODE_ALIASES = Object.assign({ PTZ: 'TZP' }, BP_BUNDLE.aliases || {});
 const INTRINSIC_RULES = BP_BUNDLE.intrinsic_rules || [];
 
 const FIDUCIAL_MM = 6.0;
@@ -200,6 +200,7 @@ function buildDiscsFromPlateData(plate, W, H, ox, oy) {
       innerColonyCount: d.innerColonyCount || 0,
       innerColonyMessage: d.innerColonyMessage || '',
       contour,
+      clsConfidence: d.clsConfidence !== undefined ? d.clsConfidence : d.cls_confidence,
       audited: false,
     };
   });
@@ -356,6 +357,7 @@ async function loadUpload(file) {
       code: d.code,
       abxCode: d.abx_code,
       abxName: d.abx_name,
+      clsConfidence: d.cls_confidence,
       x: d.x, y: d.y, w: d.w, h: d.h, hx: d.hx, hy: d.hy,
       mm: d.diam_mm,
       sobelMm: d.sobel_mm,

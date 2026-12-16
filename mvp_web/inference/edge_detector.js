@@ -417,6 +417,26 @@
       det.geo_status = cv.geo_status;
       det.geo_message = cv.geo_message;
     }
+
+    // Stage 2: 48-class YOLO11n-cls disk identification (safe fallback to 'UNK')
+    var diskClassifier = (root && root.ADLMS_DISK_CLASSIFIER) || (typeof require === 'function' ? safeRequire('./disk_classifier.js') : null);
+    if (diskClassifier && typeof diskClassifier.classifyDetections === 'function' && decoded.detections.length > 0) {
+      try {
+        await diskClassifier.classifyDetections(
+          ortObj,
+          origRgba,
+          prep.origW,
+          prep.origH,
+          decoded.detections,
+          {
+            modelUrl: o.clsModelUrl,
+            threshold: o.clsThreshold
+          }
+        );
+      } catch (_clsErr) {
+        // Preserve Stage 1 'UNK' labels when Stage 2 classifier is unavailable
+      }
+    }
     var tPost1 = performance.now();
 
     return {
