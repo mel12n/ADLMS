@@ -24,8 +24,8 @@
   var IDEAL_VIDEO_CONSTRAINTS = {
     video: {
       facingMode: { ideal: 'environment' },
-      width: { ideal: 1280 },
-      height: { ideal: 960 },
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
     },
     audio: false,
   };
@@ -144,13 +144,17 @@
     return state.sampleCtx;
   }
 
+  function drawSquareSource(source, srcW, srcH, ctx, targetSize) {
+    var side = Math.min(srcW, srcH);
+    var sx = Math.floor((srcW - side) / HALF_DIVISOR);
+    var sy = Math.floor((srcH - side) / HALF_DIVISOR);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, sx, sy, side, side, 0, 0, targetSize, targetSize);
+  }
+
   function drawSquareVideoFrame(video, ctx, targetSize) {
-    var vw = video.videoWidth;
-    var vh = video.videoHeight;
-    var side = Math.min(vw, vh);
-    var sx = Math.floor((vw - side) / HALF_DIVISOR);
-    var sy = Math.floor((vh - side) / HALF_DIVISOR);
-    ctx.drawImage(video, sx, sy, side, side, 0, 0, targetSize, targetSize);
+    drawSquareSource(video, video.videoWidth, video.videoHeight, ctx, targetSize);
   }
 
   function sampleFrameOptics(state) {
@@ -196,6 +200,36 @@
       return 'No se detectó cámara disponible en este dispositivo. Usa la galería para cargar la placa.';
     }
     return 'No se pudo iniciar la cámara en este navegador. Usa la galería para cargar la placa.';
+  }
+
+  function applyBestEffortFocus(stream) {
+    try {
+      if (!stream || typeof stream.getVideoTracks !== 'function') {
+        return Promise.resolve(false);
+      }
+      var tracks = stream.getVideoTracks();
+      var track = tracks && tracks[0];
+      if (!track || typeof track.getCapabilities !== 'function' || typeof track.applyConstraints !== 'function') {
+        return Promise.resolve(false);
+      }
+      var caps = track.getCapabilities();
+      if (!caps || !Array.isArray(caps.focusMode) || caps.focusMode.indexOf('continuous') === -1) {
+        return Promise.resolve(false);
+      }
+      var result = track.applyConstraints({
+        advanced: [{ focusMode: 'continuous' }],
+      });
+      if (result && typeof result.then === 'function') {
+        return result.then(function () {
+          return true;
+        }).catch(function () {
+          return false;
+        });
+      }
+      return Promise.resolve(true);
+    } catch (_err) {
+      return Promise.resolve(false);
+    }
   }
 
   function requestStreamWithFallback() {
@@ -261,6 +295,152 @@
       }
       callback(null, buildCapturedFile(blob));
     }, 'image/jpeg', JPEG_QUALITY);
+  }
+
+  function resolveImageCaptureCtor(deps) {
+    if (deps && typeof deps.ImageCapture === 'function') return deps.ImageCapture;
+    if (root && typeof root.ImageCapture === 'function') return root.ImageCapture;
+    if (typeof globalThis !== 'undefined' && typeof globalThis.ImageCapture === 'function') {
+      return globalThis.ImageCapture;
+    }
+    return null;
+  }
+
+  function decodeBlobToDrawable(blob, deps) {
+    var createBitmapFn = (deps && deps.createImageBitmap) ||
+      (root && root.createImageBitmap) ||
+      (typeof globalThis !== 'undefined' ? globalThis.createImageBitmap : null);
+
+    if (typeof createBitmapFn === 'function') {
+      return Promise.resolve(createBitmapFn(blob)).then(function (bitmap) {
+        return {
+          drawable: bitmap,
+          width: bitmap.width,
+          height: bitmap.height,
+          cleanup: function () {
+            if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+          },
+        };
+      });
+    }
+
+    var UrlApi = (deps && deps.URL) || (root && root.URL) || (typeof URL !== 'undefined' ? URL : null);
+    var ImageCtor = (deps && deps.Image) || (root && root.Image) || (typeof Image !== 'undefined' ? Image : null);
+    if (!UrlApi || typeof UrlApi.createObjectURL !== 'function' || typeof ImageCtor !== 'function') {
+      return Promise.reject(new Error('Image decoding unavailable'));
+    }
+
+    return new Promise(function (resolve, reject) {
+      var objectUrl = UrlApi.createObjectURL(blob);
+      var img = new ImageCtor();
+      img.onload = function () {
+        if (typeof UrlApi.revokeObjectURL === 'function') UrlApi.revokeObjectURL(objectUrl);
+        resolve({
+          drawable: img,
+          width: img.naturalWidth || img.width || 0,
+          height: img.naturalHeight || img.height || 0,
+          cleanup: function () {
+            img.src = '';
+          },
+        });
+      };
+      img.onerror = function () {
+        if (typeof UrlApi.revokeObjectURL === 'function') UrlApi.revokeObjectURL(objectUrl);
+        img.src = '';
+        reject(new Error('Photo blob decode failed'));
+      };
+      img.src = objectUrl;
+    });
+  }
+
+  function capturePhotoToFile(stream, callback, deps) {
+    var settled = false;
+    function finish(err, file) {
+      if (settled) return;
+      settled = true;
+      callback(err, file);
+    }
+
+    var ImageCaptureCtor = resolveImageCaptureCtor(deps);
+    if (typeof ImageCaptureCtor !== 'function') {
+      finish(new Error('ImageCapture unavailable'), null);
+      return;
+    }
+
+    var tracks = stream && typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks() : null;
+    var track = tracks && tracks[0];
+    if (!track || (track.readyState && track.readyState !== 'live')) {
+      finish(new Error('No live video track'), null);
+      return;
+    }
+
+    var imageCapture;
+    try {
+      imageCapture = new ImageCaptureCtor(track);
+    } catch (err) {
+      finish(err, null);
+      return;
+    }
+    if (!imageCapture || typeof imageCapture.takePhoto !== 'function') {
+      finish(new Error('takePhoto unavailable'), null);
+      return;
+    }
+
+    Promise.resolve(imageCapture.takePhoto()).then(function (blob) {
+      if (!blob) throw new Error('Empty photo blob');
+      return decodeBlobToDrawable(blob, deps);
+    }).then(function (decoded) {
+      if (!decoded || decoded.width <= 0 || decoded.height <= 0) {
+        if (decoded && typeof decoded.cleanup === 'function') decoded.cleanup();
+        throw new Error('Invalid photo dimensions');
+      }
+      var side = Math.min(decoded.width, decoded.height);
+      var target = computeCaptureTargetSize(side);
+      var capCanvas = document.createElement('canvas');
+      capCanvas.width = target.width;
+      capCanvas.height = target.height;
+      var ctx = capCanvas.getContext('2d');
+      if (!ctx) {
+        capCanvas.width = 0;
+        capCanvas.height = 0;
+        decoded.cleanup();
+        finish(new Error('Canvas 2D context unavailable'), null);
+        return;
+      }
+      try {
+        drawSquareSource(decoded.drawable, decoded.width, decoded.height, ctx, target.width);
+      } finally {
+        decoded.cleanup();
+      }
+      capCanvas.toBlob(function (jpegBlob) {
+        capCanvas.width = 0;
+        capCanvas.height = 0;
+        if (!jpegBlob) {
+          finish(new Error('JPEG export failed'), null);
+          return;
+        }
+        finish(null, buildCapturedFile(jpegBlob));
+      }, 'image/jpeg', JPEG_QUALITY);
+    }).catch(function (err) {
+      finish(err || new Error('takePhoto failed'), null);
+    });
+  }
+
+  function captureBestAvailableFrame(video, stream, callback, deps) {
+    var completed = false;
+    function finishOnce(err, file) {
+      if (completed) return;
+      completed = true;
+      callback(err, file);
+    }
+
+    capturePhotoToFile(stream, function (err, file) {
+      if (!err && file) {
+        finishOnce(null, file);
+        return;
+      }
+      captureVideoToFile(video, finishOnce);
+    }, deps);
   }
 
   function stopMediaStream(stream) {
@@ -382,7 +562,7 @@
     state.capturing = true;
     if (state.dom.shutterBtn) state.dom.shutterBtn.disabled = true;
 
-    captureVideoToFile(state.dom.video, function (err, file) {
+    captureBestAvailableFrame(state.dom.video, state.stream, function (err, file) {
       state.capturing = false;
       if (err || !file) {
         syncGateUi(state);
@@ -412,6 +592,7 @@
         return;
       }
       state.stream = stream;
+      applyBestEffortFocus(stream);
       state.dom.video.srcObject = stream;
       state.dom.video.play().catch(function () {});
       state.sampleTimer = setInterval(function () {
@@ -482,7 +663,14 @@
       startCameraStream(state);
     }
 
-    return { open: open, close: close };
+    return {
+      open: open,
+      close: close,
+      IDEAL_VIDEO_CONSTRAINTS: IDEAL_VIDEO_CONSTRAINTS,
+      applyBestEffortFocus: applyBestEffortFocus,
+      captureBestAvailableFrame: captureBestAvailableFrame,
+      captureVideoToFile: captureVideoToFile,
+    };
   }
 
   return createController();
