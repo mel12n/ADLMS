@@ -1,8 +1,8 @@
-/* ADLMS — Stage 2 Disk Classifier (PP-OCRv3 ONNX 12-Angle CTC + WHONET/EUCAST Matcher)
+/* ADLMS — Stage 2 Disk Classifier (Pruned 37-Class PP-OCRv3 ONNX 2-Pass Coarse-to-Fine CTC + WHONET/EUCAST Matcher)
  * Zero-build UMD/IIFE module: attaches window.ADLMS_DISK_CLASSIFIER in browsers and module.exports in Node.js.
- * Crops each detected disk (inner radius 0.80), rotates across 12 angles [0,30,60,90,120,150,180,210,240,270,300,330],
- * resizes to 48x96 [-1, 1] NCHW, runs batched PP-OCRv3 CTC inference, matches WHONET/EUCAST codes,
- * and falls back safely to 'UNK' below confidence threshold or on error.
+ * Crops each detected disk (inner radius 0.85, upper strip), runs Pass 1 across all N disks with COARSE_ANGLES [0,90,180,270]
+ * in a single [N*4, 3, 48, 96] session.run, then runs Pass 2 with FINE_ANGLES [30,60,120,150,210,240,300,330] in a single
+ * [M*8, 3, 48, 96] session.run only for M unresolved 'UNK' disks, matches WHONET/EUCAST codes, and falls back safely to 'UNK'.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -19,51 +19,53 @@
   var INNER_RADIUS_RATIO = 0.85;
   var STRIP_V_START = -0.90;
   var STRIP_V_END = 0.10;
+  var COARSE_ANGLES = [0, 90, 180, 270];
+  var FINE_ANGLES = [30, 60, 120, 150, 210, 240, 300, 330];
   var ROTATION_ANGLES = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
   var CONFIDENCE_THRESHOLD = 0.65;
   var SINGLE_LETTER_MIN_CONF = 0.85;
   var MIN_CROP_SIDE_PX = 8;
-  var NUM_CLASSES = 6625;
-  var SPACE_INDEX = 6624;
+  var NUM_CLASSES = 37;
+  var SPACE_INDEX = -1;
 
-  // Exact 1-based CTC indices from ch_PP-OCRv3_rec_infer.onnx custom_metadata_map['character']
+  // Contiguous 1-based CTC indices matching pruned mvp_web/models/ppocr_rec.onnx (0 = CTC blank)
   var ALNUM_INDEX_MAP = {
-    25: '2',
-    26: '0',
-    27: '8',
-    29: '7',
-    93: '1',
-    94: '3',
-    425: 'H',
-    631: '5',
-    632: '4',
-    933: '6',
-    1109: '9',
-    1217: 'S',
-    1218: 'Y',
-    1219: 'F',
-    1220: 'D',
-    1221: 'A',
-    1310: 'P',
-    1381: 'T',
-    2697: 'J',
-    3506: 'L',
-    3587: 'I',
-    3588: 'B',
-    3589: 'N',
-    3639: 'M',
-    4136: 'Z',
-    4244: 'C',
-    4381: 'E',
-    4497: 'U',
-    4731: 'Q',
-    4741: 'O',
-    5033: 'W',
-    5127: 'R',
-    5128: 'G',
-    5193: 'K',
-    5200: 'X',
-    5405: 'V'
+    1: 'A',
+    2: 'B',
+    3: 'C',
+    4: 'D',
+    5: 'E',
+    6: 'F',
+    7: 'G',
+    8: 'H',
+    9: 'I',
+    10: 'J',
+    11: 'K',
+    12: 'L',
+    13: 'M',
+    14: 'N',
+    15: 'O',
+    16: 'P',
+    17: 'Q',
+    18: 'R',
+    19: 'S',
+    20: 'T',
+    21: 'U',
+    22: 'V',
+    23: 'W',
+    24: 'X',
+    25: 'Y',
+    26: 'Z',
+    27: '0',
+    28: '1',
+    29: '2',
+    30: '3',
+    31: '4',
+    32: '5',
+    33: '6',
+    34: '7',
+    35: '8',
+    36: '9'
   };
 
   var _sessionByOrt = typeof WeakMap === 'function' ? new WeakMap() : null;
@@ -174,7 +176,7 @@
 
   /**
    * CTC greedy decode for a batch tensor of shape [batchSize, timeSteps, numClasses].
-   * Skips blank (0) and consecutive duplicate indices, maps ALNUM_INDEX_MAP + space (6624),
+   * Skips blank (0) and consecutive duplicate indices, maps ALNUM_INDEX_MAP (1..36),
    * and returns [{ text, confidence }, ...].
    */
   function ctcGreedyDecodeBatch(data, batchSize, timeSteps, numClasses) {
@@ -206,7 +208,7 @@
         }
 
         if (bestIdx !== 0 && bestIdx !== prevIdx) {
-          if (bestIdx === SPACE_INDEX) {
+          if (SPACE_INDEX >= 0 && bestIdx === SPACE_INDEX) {
             text += ' ';
           } else if (ALNUM_INDEX_MAP[bestIdx]) {
             text += ALNUM_INDEX_MAP[bestIdx];
@@ -369,7 +371,123 @@
   }
 
   /**
-   * Stage 2 PP-OCRv3 12-angle classification over Stage 1 detections.
+   * Run a single cross-disk batched inference pass across `targetDets` using `passAngles`.
+   * Crops each detection via `cropRotatedDiskPatchesToNchw`, concatenates all valid patches into
+   * a single [validCount * passAngles.length, 3, INPUT_HEIGHT, INPUT_WIDTH] tensor, executes one
+   * `session.run` call, decodes CTC outputs in chunks of `passAngles.length`, and disposes tensors.
+   */
+  async function runBatchedInferencePass(
+    ortObj,
+    session,
+    inputName,
+    outputName,
+    rgba,
+    imgW,
+    imgH,
+    targetDets,
+    passAngles,
+    bundle,
+    opts
+  ) {
+    if (!Array.isArray(targetDets) || targetDets.length === 0) {
+      return;
+    }
+
+    var angleCount = passAngles.length;
+    var sampleSize = 3 * INPUT_HEIGHT * INPUT_WIDTH;
+    var perDiskChunk = angleCount * sampleSize;
+    var validDets = [];
+    var validChunks = [];
+
+    for (var i = 0; i < targetDets.length; i++) {
+      var det = targetDets[i];
+      var nchw = cropRotatedDiskPatchesToNchw(
+        rgba,
+        imgW,
+        imgH,
+        det.cx_px,
+        det.cy_px,
+        det.disk_diam_px,
+        passAngles
+      );
+      if (!nchw) {
+        setUnknownFallback(det);
+        continue;
+      }
+      validDets.push(det);
+      validChunks.push(nchw);
+    }
+
+    if (validDets.length === 0) {
+      return;
+    }
+
+    var totalBatch = validDets.length * angleCount;
+    var combined = new Float32Array(validDets.length * perDiskChunk);
+    for (var v = 0; v < validChunks.length; v++) {
+      combined.set(validChunks[v], v * perDiskChunk);
+    }
+
+    var inputTensor = null;
+    var outputs = null;
+    try {
+      inputTensor = new ortObj.Tensor('float32', combined, [totalBatch, 3, INPUT_HEIGHT, INPUT_WIDTH]);
+      var feeds = {};
+      feeds[inputName] = inputTensor;
+      outputs = await session.run(feeds);
+
+      var outTensor = outputs && (outputs[outputName] || outputs[Object.keys(outputs)[0]]);
+      if (!outTensor || !outTensor.data || outTensor.data.length < totalBatch * NUM_CLASSES) {
+        for (var u = 0; u < validDets.length; u++) {
+          setUnknownFallback(validDets[u]);
+        }
+        return;
+      }
+
+      var timeSteps = Math.floor(outTensor.data.length / (totalBatch * NUM_CLASSES));
+      var decodedList = ctcGreedyDecodeBatch(outTensor.data, totalBatch, timeSteps, NUM_CLASSES);
+
+      for (var d = 0; d < validDets.length; d++) {
+        var bestMatch = { code: 'UNK', abx_code: 'UNK', cls_confidence: 0 };
+        var startIdx = d * angleCount;
+        var endIdx = startIdx + angleCount;
+
+        for (var a = startIdx; a < endIdx; a++) {
+          var m = matchWhonetCode(decodedList[a].text, decodedList[a].confidence, bundle, opts);
+          if (m.code !== 'UNK' && m.cls_confidence > bestMatch.cls_confidence) {
+            bestMatch = m;
+          }
+        }
+
+        validDets[d].code = bestMatch.code;
+        validDets[d].abx_code = bestMatch.abx_code;
+        validDets[d].cls_confidence = bestMatch.cls_confidence;
+      }
+    } catch (_err) {
+      for (var e = 0; e < validDets.length; e++) {
+        setUnknownFallback(validDets[e]);
+      }
+    } finally {
+      if (inputTensor && typeof inputTensor.dispose === 'function') {
+        inputTensor.dispose();
+      }
+      if (outputs) {
+        var outKeys = Object.keys(outputs);
+        for (var k = 0; k < outKeys.length; k++) {
+          var t = outputs[outKeys[k]];
+          if (t && typeof t.dispose === 'function') {
+            t.dispose();
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Stage 2 pruned 37-class PP-OCRv3 classification over Stage 1 detections.
+   * When `opts.angles` is provided, runs a single cross-disk batched pass with `opts.angles`.
+   * Otherwise runs Pass 1 (COARSE_ANGLES) across all N detections ([N*4, 3, 48, 96]) followed by
+   * Pass 2 (FINE_ANGLES) across only the M detections still marked 'UNK' ([M*8, 3, 48, 96]).
    * Mutates each detection's `code`, `abx_code`, and `cls_confidence` in place and returns `detections`.
    */
   async function classifyDetections(ortObj, rgba, imgW, imgH, detections, opts) {
@@ -379,7 +497,7 @@
 
     var o = opts || {};
     var modelUrl = o.modelUrl || DEFAULT_MODEL_URL;
-    var angles = Array.isArray(o.angles) && o.angles.length > 0 ? o.angles : ROTATION_ANGLES;
+    var hasCustomAngles = Array.isArray(o.angles) && o.angles.length > 0;
     var bundle = resolveBreakpointsBundle(o);
 
     if (!ortObj || typeof ortObj.Tensor !== 'function' || !rgba) {
@@ -399,67 +517,61 @@
 
     var inputName = (session.inputNames && session.inputNames[0]) || 'x';
     var outputName = (session.outputNames && session.outputNames[0]) || 'softmax_5.tmp_0';
-    var batchSize = angles.length;
 
-    for (var i = 0; i < detections.length; i++) {
-      var det = detections[i];
-      var nchw = cropRotatedDiskPatchesToNchw(
+    if (hasCustomAngles) {
+      await runBatchedInferencePass(
+        ortObj,
+        session,
+        inputName,
+        outputName,
         rgba,
         imgW,
         imgH,
-        det.cx_px,
-        det.cy_px,
-        det.disk_diam_px,
-        angles
+        detections,
+        o.angles,
+        bundle,
+        o
       );
-      if (!nchw) {
-        setUnknownFallback(det);
-        continue;
+      return detections;
+    }
+
+    // Pass 1: Coarse 4-angle cross-disk batch [N * 4, 3, 48, 96]
+    await runBatchedInferencePass(
+      ortObj,
+      session,
+      inputName,
+      outputName,
+      rgba,
+      imgW,
+      imgH,
+      detections,
+      COARSE_ANGLES,
+      bundle,
+      o
+    );
+
+    // Pass 2: Fine 8-angle cross-disk batch [M * 8, 3, 48, 96] for unresolved 'UNK' disks only
+    var unresolved = [];
+    for (var i = 0; i < detections.length; i++) {
+      if (detections[i].code === 'UNK') {
+        unresolved.push(detections[i]);
       }
+    }
 
-      var inputTensor = null;
-      var outputs = null;
-      try {
-        inputTensor = new ortObj.Tensor('float32', nchw, [batchSize, 3, INPUT_HEIGHT, INPUT_WIDTH]);
-        var feeds = {};
-        feeds[inputName] = inputTensor;
-        outputs = await session.run(feeds);
-
-        var outTensor = outputs && (outputs[outputName] || outputs[Object.keys(outputs)[0]]);
-        if (!outTensor || !outTensor.data || outTensor.data.length < batchSize * NUM_CLASSES) {
-          setUnknownFallback(det);
-        } else {
-          var timeSteps = Math.floor(outTensor.data.length / (batchSize * NUM_CLASSES));
-          var decodedList = ctcGreedyDecodeBatch(outTensor.data, batchSize, timeSteps, NUM_CLASSES);
-          var bestMatch = { code: 'UNK', abx_code: 'UNK', cls_confidence: 0 };
-
-          for (var a = 0; a < decodedList.length; a++) {
-            var m = matchWhonetCode(decodedList[a].text, decodedList[a].confidence, bundle, o);
-            if (m.code !== 'UNK' && m.cls_confidence > bestMatch.cls_confidence) {
-              bestMatch = m;
-            }
-          }
-
-          det.code = bestMatch.code;
-          det.abx_code = bestMatch.abx_code;
-          det.cls_confidence = bestMatch.cls_confidence;
-        }
-      } catch (_err) {
-        setUnknownFallback(det);
-      } finally {
-        if (inputTensor && typeof inputTensor.dispose === 'function') {
-          inputTensor.dispose();
-        }
-        if (outputs) {
-          var outKeys = Object.keys(outputs);
-          for (var k = 0; k < outKeys.length; k++) {
-            var t = outputs[outKeys[k]];
-            if (t && typeof t.dispose === 'function') {
-              t.dispose();
-            }
-          }
-        }
-      }
+    if (unresolved.length > 0) {
+      await runBatchedInferencePass(
+        ortObj,
+        session,
+        inputName,
+        outputName,
+        rgba,
+        imgW,
+        imgH,
+        unresolved,
+        FINE_ANGLES,
+        bundle,
+        o
+      );
     }
 
     return detections;
@@ -470,6 +582,8 @@
     INPUT_HEIGHT: INPUT_HEIGHT,
     INPUT_WIDTH: INPUT_WIDTH,
     INNER_RADIUS_RATIO: INNER_RADIUS_RATIO,
+    COARSE_ANGLES: COARSE_ANGLES,
+    FINE_ANGLES: FINE_ANGLES,
     ROTATION_ANGLES: ROTATION_ANGLES,
     CONFIDENCE_THRESHOLD: CONFIDENCE_THRESHOLD,
     SINGLE_LETTER_MIN_CONF: SINGLE_LETTER_MIN_CONF,
