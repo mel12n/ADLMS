@@ -66,7 +66,8 @@ test('DISK-CLS-02: ALNUM_INDEX_MAP has all 36 A-Z and 0-9 characters with valid 
   }
 });
 
-test('DISK-CLS-03: cropRotatedDiskPatchesToNchw produces 8*3*48*96 Float32Array in [-1, 1] with clamping and null guards', () => {
+test('DISK-CLS-03: cropRotatedDiskPatchesToNchw produces 12*3*48*96 Float32Array in [-1, 1] with clamping and null guards', () => {
+  assert.deepEqual(diskClassifier.ROTATION_ANGLES, [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]);
   const W = 200;
   const H = 200;
   const rgba = new Uint8ClampedArray(W * H * 4);
@@ -82,7 +83,7 @@ test('DISK-CLS-03: cropRotatedDiskPatchesToNchw produces 8*3*48*96 Float32Array 
 
   const nchw = diskClassifier.cropRotatedDiskPatchesToNchw(rgba, W, H, 100, 100, 30);
   assert.ok(nchw instanceof Float32Array);
-  assert.equal(nchw.length, 8 * 3 * 48 * 96);
+  assert.equal(nchw.length, 12 * 3 * 48 * 96);
 
   let minV = Infinity;
   let maxV = -Infinity;
@@ -102,7 +103,7 @@ test('DISK-CLS-03: cropRotatedDiskPatchesToNchw produces 8*3*48*96 Float32Array 
   // Edge clamping should not throw and should return valid tensor
   const edgeCrop = diskClassifier.cropRotatedDiskPatchesToNchw(rgba, W, H, 10, 10, 30);
   assert.ok(edgeCrop instanceof Float32Array);
-  assert.equal(edgeCrop.length, 8 * 3 * 48 * 96);
+  assert.equal(edgeCrop.length, 12 * 3 * 48 * 96);
 
   // Degenerate crop (< 8px) or invalid inputs return null
   assert.equal(diskClassifier.cropRotatedDiskPatchesToNchw(rgba, W, H, 100, 100, 4), null);
@@ -198,8 +199,9 @@ test('DISK-CLS-05: matchWhonetCode strips potency, enforces 1-letter guard, and 
         return {
           inputNames: ['x'],
           outputNames: ['softmax_5.tmp_0'],
-          async run() {
-            const batch = 8;
+          async run(feeds) {
+            assert.deepEqual(feeds.x.dims, [12, 3, 48, 96]);
+            const batch = 12;
             const timeSteps = 6;
             const classes = diskClassifier.NUM_CLASSES;
             const out = new Float32Array(batch * timeSteps * classes);
