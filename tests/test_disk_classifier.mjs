@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -14,12 +13,6 @@ const require = createRequire(import.meta.url);
 
 const diskClassifier = require(path.join(ROOT, 'mvp_web/inference/disk_classifier.js'));
 
-function sha256(filePath) {
-  const hash = crypto.createHash('sha256');
-  hash.update(fs.readFileSync(filePath));
-  return hash.digest('hex');
-}
-
 function loadBreakpointsBundle() {
   const bpCode = fs.readFileSync(path.join(ROOT, 'mvp_web/breakpoints_data.js'), 'utf-8');
   const sandbox = { window: {} };
@@ -27,14 +20,13 @@ function loadBreakpointsBundle() {
   return sandbox.window.ADLMS_BREAKPOINTS;
 }
 
-test('DISK-CLS-01: ppocr_rec.onnx is byte-identical to rapidocr model, precached in sw.js, and ordered in index.html', () => {
-  const srcOnnx = path.join(ROOT, 'venv/Lib/site-packages/rapidocr_onnxruntime/models/ch_PP-OCRv3_rec_infer.onnx');
+test('DISK-CLS-01: ppocr_rec.onnx is pruned (< 9.0 MB), disk_cls.onnx removed, precached in sw.js, and ordered in index.html', () => {
   const dstOnnx = path.join(ROOT, 'mvp_web/models/ppocr_rec.onnx');
   const oldOnnx = path.join(ROOT, 'mvp_web/models/disk_cls.onnx');
-  assert.equal(fs.existsSync(srcOnnx), true, 'Missing rapidocr ch_PP-OCRv3_rec_infer.onnx');
   assert.equal(fs.existsSync(dstOnnx), true, 'Missing mvp_web/models/ppocr_rec.onnx');
   assert.equal(fs.existsSync(oldOnnx), false, 'Obsolete mvp_web/models/disk_cls.onnx must be removed');
-  assert.equal(sha256(dstOnnx), sha256(srcOnnx), 'ppocr_rec.onnx must be byte-identical to ch_PP-OCRv3_rec_infer.onnx');
+  const sizeBytes = fs.statSync(dstOnnx).size;
+  assert.ok(sizeBytes < 9.0 * 1024 * 1024, `Expected pruned ppocr_rec.onnx < 9.0 MB, got ${sizeBytes} bytes`);
 
   const swText = fs.readFileSync(path.join(ROOT, 'mvp_web/sw.js'), 'utf-8');
   assert.match(swText, /['"]\.\/models\/ppocr_rec\.onnx['"]/);
@@ -50,19 +42,18 @@ test('DISK-CLS-01: ppocr_rec.onnx is byte-identical to rapidocr model, precached
   assert.ok(bpIdx < clsIdx && clsIdx < edgeIdx, 'breakpoints_data.js < disk_classifier.js < edge_detector.js');
 });
 
-test('DISK-CLS-02: ALNUM_INDEX_MAP has all 36 A-Z and 0-9 characters with valid 1-based indices (1..6623)', () => {
+test('DISK-CLS-02: NUM_CLASSES=37, ALNUM_INDEX_MAP has contiguous 1..36 indices (A-Z, 0-9), and rotation angle arrays match', () => {
+  assert.equal(diskClassifier.NUM_CLASSES, 37);
+  assert.equal(diskClassifier.SPACE_INDEX, -1);
+  assert.deepEqual(diskClassifier.COARSE_ANGLES, [0, 90, 180, 270]);
+  assert.deepEqual(diskClassifier.FINE_ANGLES, [30, 60, 120, 150, 210, 240, 300, 330]);
+  assert.deepEqual(diskClassifier.ROTATION_ANGLES, [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]);
+
   const entries = Object.entries(diskClassifier.ALNUM_INDEX_MAP);
   assert.equal(entries.length, 36);
-  const chars = new Set();
-  for (const [idxStr, ch] of entries) {
-    const idx = Number(idxStr);
-    assert.ok(Number.isInteger(idx) && idx >= 1 && idx <= 6623, `Invalid index ${idxStr}`);
-    assert.match(ch, /^[A-Z0-9]$/);
-    chars.add(ch);
-  }
-  assert.equal(chars.size, 36);
-  for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') {
-    assert.equal(chars.has(ch), true, `Missing char ${ch}`);
+  const expectedChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  for (let i = 0; i < expectedChars.length; i++) {
+    assert.equal(diskClassifier.ALNUM_INDEX_MAP[i + 1], expectedChars[i], `Expected index ${i + 1} -> ${expectedChars[i]}`);
   }
 });
 
@@ -192,6 +183,7 @@ test('DISK-CLS-05: matchWhonetCode strips potency, enforces 1-letter guard, and 
     }
   }
 
+  let runCalls = 0;
   const mockOrt = {
     Tensor: MockTensor,
     InferenceSession: {
@@ -200,16 +192,34 @@ test('DISK-CLS-05: matchWhonetCode strips potency, enforces 1-letter guard, and 
           inputNames: ['x'],
           outputNames: ['softmax_5.tmp_0'],
           async run(feeds) {
-            assert.deepEqual(feeds.x.dims, [12, 3, 48, 96]);
-            const batch = 12;
+            runCalls += 1;
             const timeSteps = 6;
             const classes = diskClassifier.NUM_CLASSES;
+            if (runCalls === 1) {
+              // Pass 1: 2 disks * 4 coarse angles = 8
+              assert.deepEqual(feeds.x.dims, [8, 3, 48, 96]);
+              const batch = 8;
+              const out = new Float32Array(batch * timeSteps * classes);
+              // Disk 0, angle 1 (90 deg -> batch idx 1) emits "PTZ110" with 0.93 confidence
+              const d0AngleOffset = 1 * timeSteps * classes;
+              const tokens = ['P', 'T', 'Z', '1', '1', '0'];
+              for (let t = 0; t < timeSteps; t++) {
+                out[d0AngleOffset + t * classes + charToIdx[tokens[t]]] = 0.93;
+              }
+              // Disk 1 (batch indices 4..7) remains all zeros -> 'UNK'
+              return { 'softmax_5.tmp_0': new MockTensor('float32', out, [batch, timeSteps, classes]) };
+            }
+
+            // Pass 2: 1 unresolved disk * 8 fine angles = 8
+            assert.equal(runCalls, 2);
+            assert.deepEqual(feeds.x.dims, [8, 3, 48, 96]);
+            const batch = 8;
             const out = new Float32Array(batch * timeSteps * classes);
-            // Angle 2 (90 deg) emits "PTZ110" with 0.93 confidence
-            const angleOffset = 2 * timeSteps * classes;
-            const tokens = ['P', 'T', 'Z', '1', '1', '0'];
+            // Unresolved disk 1, fine angle 3 (150 deg -> batch idx 3) emits "CTX300" with 0.91 confidence
+            const d1AngleOffset = 3 * timeSteps * classes;
+            const tokens = ['C', 'T', 'X', '3', '0', '0'];
             for (let t = 0; t < timeSteps; t++) {
-              out[angleOffset + t * classes + charToIdx[tokens[t]]] = 0.93;
+              out[d1AngleOffset + t * classes + charToIdx[tokens[t]]] = 0.91;
             }
             return { 'softmax_5.tmp_0': new MockTensor('float32', out, [batch, timeSteps, classes]) };
           }
@@ -225,10 +235,13 @@ test('DISK-CLS-05: matchWhonetCode strips potency, enforces 1-letter guard, and 
   ];
   await diskClassifier.classifyDetections(mockOrt, rgba, 120, 120, dets, { breakpoints: bundle });
 
+  assert.equal(runCalls, 2);
   assert.equal(dets[0].code, 'PTZ');
   assert.equal(dets[0].abx_code, 'PTZ');
   assert.equal(dets[0].cls_confidence, 0.93);
-  assert.equal(dets[1].code, 'PTZ');
+  assert.equal(dets[1].code, 'CTX');
+  assert.equal(dets[1].abx_code, 'CTX');
+  assert.equal(dets[1].cls_confidence, 0.91);
   assert.equal(createdTensors.length, 4);
   assert.equal(createdTensors.every((t) => t.disposed), true, 'All input/output tensors must be disposed');
 
