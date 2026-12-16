@@ -1,7 +1,7 @@
 /* ADLMS — Stage 2 Disk Classifier (YOLO11n-cls 48-class ONNX)
  * Zero-build UMD/IIFE module: attaches window.ADLMS_DISK_CLASSIFIER in browsers and module.exports in Node.js.
  * Crops each detected disk with 10% square padding, resizes to 96x96 RGB [0, 1] NCHW,
- * runs ort.InferenceSession, and falls back safely to 'UNK' below 0.65 confidence or on error.
+ * runs ort.InferenceSession, and falls back safely to 'UNK' below 0.95 confidence or on error.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -21,7 +21,7 @@
     'SAM', 'SXT', 'TEC', 'TGC', 'TOB', 'TPZ', 'TZP', 'VA'
   ];
 
-  var CONFIDENCE_THRESHOLD = 0.65;
+  var CONFIDENCE_THRESHOLD = 0.95;
   var INPUT_SIZE = 96;
   var PAD_RATIO = 0.10;
   var MIN_CROP_SIDE_PX = 8;

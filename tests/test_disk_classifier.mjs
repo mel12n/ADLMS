@@ -114,7 +114,7 @@ test('DISK-CLS-04: logitsToProbs preserves softmaxed probabilities and normalize
   assert.ok(probs[28] > 0.99);
 });
 
-test('DISK-CLS-05: predictTopClass and classifyDetections enforce 0.65 threshold, UNK fallback, and zero tensor leaks', async () => {
+test('DISK-CLS-05: predictTopClass and classifyDetections enforce 0.95 threshold, UNK fallback, and zero tensor leaks', async () => {
   const highProbs = new Float32Array(48).fill(0);
   highProbs[28] = 0.92; // LNZ
   highProbs[29] = 0.08; // LZD
@@ -154,8 +154,8 @@ test('DISK-CLS-05: predictTopClass and classifyDetections enforce 0.65 threshold
           outputNames: ['output0'],
           async run() {
             const probs = new Float32Array(48).fill(0);
-            probs[37] = 0.91; // PTZ
-            probs[0] = 0.09;
+            probs[37] = 0.97; // PTZ
+            probs[0] = 0.03;
             return { output0: new MockTensor('float32', probs, [1, 48]) };
           }
         };
@@ -172,7 +172,7 @@ test('DISK-CLS-05: predictTopClass and classifyDetections enforce 0.65 threshold
 
   assert.equal(dets[0].code, 'PTZ');
   assert.equal(dets[0].abx_code, 'PTZ');
-  assert.equal(dets[0].cls_confidence, 0.91);
+  assert.equal(dets[0].cls_confidence, 0.97);
   assert.equal(dets[1].code, 'PTZ');
   assert.equal(createdTensors.length, 4);
   assert.equal(createdTensors.every((t) => t.disposed), true, 'All input/output tensors must be disposed');
