@@ -16,7 +16,9 @@
   var DEFAULT_MODEL_URL = './models/ppocr_rec.onnx';
   var INPUT_HEIGHT = 48;
   var INPUT_WIDTH = 96;
-  var INNER_RADIUS_RATIO = 0.80;
+  var INNER_RADIUS_RATIO = 0.85;
+  var STRIP_V_START = -0.90;
+  var STRIP_V_END = 0.10;
   var ROTATION_ANGLES = [0, 180, 90, 270, 45, 135, 225, 315];
   var CONFIDENCE_THRESHOLD = 0.65;
   var SINGLE_LETTER_MIN_CONF = 0.85;
@@ -107,7 +109,9 @@
 
     var maxX = imgW - 1;
     var maxY = imgH - 1;
-    var patchSpan = 2.0 * halfSide;
+    var patchSpanX = 2.0 * halfSide;
+    var patchStartY = STRIP_V_START * halfSide;
+    var patchSpanY = (STRIP_V_END - STRIP_V_START) * halfSide;
     var invW = 1.0 / INPUT_WIDTH;
     var invH = 1.0 / INPUT_HEIGHT;
     var inv1275 = 1.0 / 127.5;
@@ -119,11 +123,11 @@
       var batchOffset = b * sampleSize;
 
       for (var dy = 0; dy < INPUT_HEIGHT; dy++) {
-        var v = ((dy + 0.5) * invH - 0.5) * patchSpan;
+        var v = patchStartY + (dy + 0.5) * invH * patchSpanY;
         var rowOutOffset = batchOffset + dy * INPUT_WIDTH;
 
         for (var dx = 0; dx < INPUT_WIDTH; dx++) {
-          var u = ((dx + 0.5) * invW - 0.5) * patchSpan;
+          var u = ((dx + 0.5) * invW - 0.5) * patchSpanX;
 
           var sx = cxPx + u * cosA - v * sinA;
           var sy = cyPx + u * sinA + v * cosA;
