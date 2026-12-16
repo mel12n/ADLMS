@@ -6,10 +6,10 @@ current_phase: "2.9"
 current_phase_name: mobile plate inspector & direct touch digital caliper
 status: planning
 stopped_at: Phase 2.8 complete, ready to plan Phase 2.9
-last_updated: "2026-12-16T14:31:19.330Z"
+last_updated: "2026-12-16T14:43:39.807Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 2.8 complete, transitioned to Phase 2.9
-state_head: bcadefd9e73c0e7084fcde1bfebfdfebf5b26107
+state_head: bf4cd05b1dd5b2220c70caaca807792d535ade74
 progress:
   total_phases: 7
   completed_phases: 5
@@ -66,7 +66,7 @@ progress:
 Phase: 2.9 — mobile plate inspector & direct touch digital caliper
 Plan: Not started
 Status: Ready to plan
-Last activity: 2026-12-16 - Completed quick task 261216-fmz: Integrar PP-OCRv3 ONNX (ppocr_rec.onnx) en mvp_web para reconocimiento multiangulo de discos con diccionario WHONET/EUCAST y fallback UNK
+Last activity: 2026-12-16 - Completed quick task 261216-g6u: Actualizar ROTATION_ANGLES a 12 angulos cada 30 deg en disk_classifier.js y verificar pruebas
 
 ## Session
 
@@ -94,3 +94,4 @@ Last activity: 2026-12-16 - Completed quick task 261216-fmz: Integrar PP-OCRv3 O
 | 261215-nma | Eliminar antibiograma_eucast_v16_1.csv, mantener v_16.1_Breakpoint_Tables.xlsx y ampliar trazabilidad WHONET/EUCAST | 2026-12-15 | 275aaa4 | [261215-nma-eliminar-configs-antibiograma-eucast-v16](./quick/261215-nma-eliminar-configs-antibiograma-eucast-v16/) |
 | 261216-en3 | Integrar clasificador YOLO11n-cls best.onnx en mvp_web edge_detector con mapa de 48 clases y fallback UNK | 2026-12-16 | fc208da | [261216-en3-integrar-clasificador-yolo11n-cls-best-o](./quick/261216-en3-integrar-clasificador-yolo11n-cls-best-o/) |
 | 261216-fmz | Integrar PP-OCRv3 ONNX (ppocr_rec.onnx) en mvp_web para reconocimiento multiangulo de discos con diccionario WHONET/EUCAST y fallback UNK | 2026-12-16 | bcadefd | [261216-fmz-integrar-pp-ocrv4-onnx-en-mvp-web-para-r](./quick/261216-fmz-integrar-pp-ocrv4-onnx-en-mvp-web-para-r/) |
+| 261216-g6u | Actualizar ROTATION_ANGLES a 12 angulos cada 30 deg en disk_classifier.js y verificar pruebas | 2026-12-16 | bf4cd05 | [261216-g6u-actualizar-rotation-angles-a-12-angulos-](./quick/261216-g6u-actualizar-rotation-angles-a-12-angulos-/) |
