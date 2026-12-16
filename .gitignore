@@ -13,6 +13,9 @@ ENV/
 data/raw/
 data/processed/
 data/splits/
+data/diskserv2_yolo/
+data/dataas_yolo/
+data/disk_cls/
 *.zip
 *.tar.gz
 
@@ -46,3 +49,5 @@ android/app/src/main/assets/
 #.planning/
 
 android/build/
+node_modules/
+eng.traineddata
