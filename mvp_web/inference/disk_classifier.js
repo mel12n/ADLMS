@@ -1,6 +1,6 @@
-/* ADLMS — Stage 2 Disk Classifier (PP-OCRv3 ONNX 8-Angle CTC + WHONET/EUCAST Matcher)
+/* ADLMS — Stage 2 Disk Classifier (PP-OCRv3 ONNX 12-Angle CTC + WHONET/EUCAST Matcher)
  * Zero-build UMD/IIFE module: attaches window.ADLMS_DISK_CLASSIFIER in browsers and module.exports in Node.js.
- * Crops each detected disk (inner radius 0.80), rotates across 8 angles [0,180,90,270,45,135,225,315],
+ * Crops each detected disk (inner radius 0.80), rotates across 12 angles [0,30,60,90,120,150,180,210,240,270,300,330],
  * resizes to 48x96 [-1, 1] NCHW, runs batched PP-OCRv3 CTC inference, matches WHONET/EUCAST codes,
  * and falls back safely to 'UNK' below confidence threshold or on error.
  */
@@ -19,7 +19,7 @@
   var INNER_RADIUS_RATIO = 0.85;
   var STRIP_V_START = -0.90;
   var STRIP_V_END = 0.10;
-  var ROTATION_ANGLES = [0, 180, 90, 270, 45, 135, 225, 315];
+  var ROTATION_ANGLES = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
   var CONFIDENCE_THRESHOLD = 0.65;
   var SINGLE_LETTER_MIN_CONF = 0.85;
   var MIN_CROP_SIDE_PX = 8;
@@ -369,7 +369,7 @@
   }
 
   /**
-   * Stage 2 PP-OCRv3 8-angle classification over Stage 1 detections.
+   * Stage 2 PP-OCRv3 12-angle classification over Stage 1 detections.
    * Mutates each detection's `code`, `abx_code`, and `cls_confidence` in place and returns `detections`.
    */
   async function classifyDetections(ortObj, rgba, imgW, imgH, detections, opts) {
