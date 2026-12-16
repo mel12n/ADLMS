@@ -8,6 +8,8 @@ const PRECACHE_ASSETS = [
   './camera_capture_ui.js',
   './breakpoints_data.js',
   './plates_data.js',
+  './models/disk_cls.onnx',
+  './inference/disk_classifier.js',
   './manifest.webmanifest',
   './icons/option-3-refined-aperture-d.svg',
   './sample_plates/gn_a.jpg',
