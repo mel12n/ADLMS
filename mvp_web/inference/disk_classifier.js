@@ -1,109 +1,167 @@
-/* ADLMS — Stage 2 Disk Classifier (YOLO11n-cls 48-class ONNX)
+/* ADLMS — Stage 2 Disk Classifier (PP-OCRv3 ONNX 8-Angle CTC + WHONET/EUCAST Matcher)
  * Zero-build UMD/IIFE module: attaches window.ADLMS_DISK_CLASSIFIER in browsers and module.exports in Node.js.
- * Crops each detected disk with 10% square padding, resizes to 96x96 RGB [0, 1] NCHW,
- * runs ort.InferenceSession, and falls back safely to 'UNK' below 0.95 confidence or on error.
+ * Crops each detected disk (inner radius 0.80), rotates across 8 angles [0,180,90,270,45,135,225,315],
+ * resizes to 48x96 [-1, 1] NCHW, runs batched PP-OCRv3 CTC inference, matches WHONET/EUCAST codes,
+ * and falls back safely to 'UNK' below confidence threshold or on error.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(root);
   } else {
-    root.ADLMS_DISK_CLASSIFIER = factory();
+    root.ADLMS_DISK_CLASSIFIER = factory(root);
   }
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
-  var DISK_CLS_CLASSES = [
-    'AK', 'AM', 'AMC', 'AMP', 'ATM', 'CAZ', 'CEC', 'CES',
-    'CFM', 'CIP', 'CLR', 'CN', 'CRO', 'CT', 'CTX', 'CX',
-    'CXM', 'DA', 'DOR', 'ETP', 'F', 'FEP', 'FF', 'FOX',
-    'IMP', 'IPM', 'L', 'LEV', 'LNZ', 'LZD', 'MEM', 'MN',
-    'MO', 'MXF', 'NOR', 'OFX', 'PRL', 'PTZ', 'QD', 'S',
-    'SAM', 'SXT', 'TEC', 'TGC', 'TOB', 'TPZ', 'TZP', 'VA'
-  ];
-
-  var CONFIDENCE_THRESHOLD = 0.95;
-  var INPUT_SIZE = 96;
-  var PAD_RATIO = 0.10;
+  var DEFAULT_MODEL_URL = './models/ppocr_rec.onnx';
+  var INPUT_HEIGHT = 48;
+  var INPUT_WIDTH = 96;
+  var INNER_RADIUS_RATIO = 0.80;
+  var ROTATION_ANGLES = [0, 180, 90, 270, 45, 135, 225, 315];
+  var CONFIDENCE_THRESHOLD = 0.65;
+  var SINGLE_LETTER_MIN_CONF = 0.85;
   var MIN_CROP_SIDE_PX = 8;
-  var DEFAULT_MODEL_URL = './models/disk_cls.onnx';
+  var NUM_CLASSES = 6625;
+  var SPACE_INDEX = 6624;
+
+  // Exact 1-based CTC indices from ch_PP-OCRv3_rec_infer.onnx custom_metadata_map['character']
+  var ALNUM_INDEX_MAP = {
+    25: '2',
+    26: '0',
+    27: '8',
+    29: '7',
+    93: '1',
+    94: '3',
+    425: 'H',
+    631: '5',
+    632: '4',
+    933: '6',
+    1109: '9',
+    1217: 'S',
+    1218: 'Y',
+    1219: 'F',
+    1220: 'D',
+    1221: 'A',
+    1310: 'P',
+    1381: 'T',
+    2697: 'J',
+    3506: 'L',
+    3587: 'I',
+    3588: 'B',
+    3589: 'N',
+    3639: 'M',
+    4136: 'Z',
+    4244: 'C',
+    4381: 'E',
+    4497: 'U',
+    4731: 'Q',
+    4741: 'O',
+    5033: 'W',
+    5127: 'R',
+    5128: 'G',
+    5193: 'K',
+    5200: 'X',
+    5405: 'V'
+  };
 
   var _sessionByOrt = typeof WeakMap === 'function' ? new WeakMap() : null;
   var _fallbackSessionCache = Object.create(null);
+  var _cachedNodeBreakpoints = null;
 
   function round4(v) {
     return Math.round(v * 10000) / 10000;
   }
 
   /**
-   * Crop a square patch around (cxPx, cyPx) with 10% padding and resize via bilinear
-   * interpolation to 96x96 RGB [0, 1] NCHW Float32Array (length 3 * 96 * 96).
-   * Returns null if inputs are invalid or clamped crop dimensions are < 8 px.
+   * Crop inner disk patch (radius * 0.80), rotate by each angle in anglesDeg,
+   * bilinearly resize to 48x96, normalize BGR to [-1, 1] via (px / 255 - 0.5) / 0.5,
+   * and return Float32Array of length N * 3 * 48 * 96 (or null if invalid / < 8 px).
    */
-  function cropDiskPatchToNchw(rgba, imgW, imgH, cxPx, cyPx, diamPx) {
-    if (!rgba || imgW <= 0 || imgH <= 0 || !Number.isFinite(cxPx) || !Number.isFinite(cyPx) || !Number.isFinite(diamPx) || diamPx <= 0) {
+  function cropRotatedDiskPatchesToNchw(rgba, imgW, imgH, cxPx, cyPx, diamPx, anglesDeg) {
+    if (
+      !rgba ||
+      !Number.isFinite(imgW) || imgW <= 0 ||
+      !Number.isFinite(imgH) || imgH <= 0 ||
+      !Number.isFinite(cxPx) ||
+      !Number.isFinite(cyPx) ||
+      !Number.isFinite(diamPx) || diamPx <= 0
+    ) {
       return null;
     }
 
-    var halfSide = diamPx * (1 + 2 * PAD_RATIO) * 0.5;
+    var halfSide = diamPx * 0.5 * INNER_RADIUS_RATIO;
     var x1 = Math.max(0, Math.floor(cxPx - halfSide));
     var y1 = Math.max(0, Math.floor(cyPx - halfSide));
     var x2 = Math.min(imgW, Math.ceil(cxPx + halfSide));
     var y2 = Math.min(imgH, Math.ceil(cyPx + halfSide));
 
-    var cropW = x2 - x1;
-    var cropH = y2 - y1;
-    if (cropW < MIN_CROP_SIDE_PX || cropH < MIN_CROP_SIDE_PX) {
+    if ((x2 - x1) < MIN_CROP_SIDE_PX || (y2 - y1) < MIN_CROP_SIDE_PX) {
       return null;
     }
 
-    var planeSize = INPUT_SIZE * INPUT_SIZE;
-    var nchw = new Float32Array(3 * planeSize);
-    var scaleX = cropW / INPUT_SIZE;
-    var scaleY = cropH / INPUT_SIZE;
-    var maxSrcX = x2 - 1;
-    var maxSrcY = y2 - 1;
-    var inv255 = 1.0 / 255.0;
+    var angles = Array.isArray(anglesDeg) && anglesDeg.length > 0 ? anglesDeg : ROTATION_ANGLES;
+    var batchSize = angles.length;
+    var planeSize = INPUT_HEIGHT * INPUT_WIDTH;
+    var sampleSize = 3 * planeSize;
+    var nchw = new Float32Array(batchSize * sampleSize);
 
-    for (var dy = 0; dy < INPUT_SIZE; dy++) {
-      var sy = (dy + 0.5) * scaleY - 0.5 + y1;
-      if (sy < y1) sy = y1;
-      if (sy > maxSrcY) sy = maxSrcY;
-      var y0 = Math.floor(sy);
-      var y1p = y0 + 1 <= maxSrcY ? y0 + 1 : maxSrcY;
-      var fy = sy - y0;
-      var wy0 = 1.0 - fy;
+    var maxX = imgW - 1;
+    var maxY = imgH - 1;
+    var patchSpan = 2.0 * halfSide;
+    var invW = 1.0 / INPUT_WIDTH;
+    var invH = 1.0 / INPUT_HEIGHT;
+    var inv1275 = 1.0 / 127.5;
 
-      var rowOutOffset = dy * INPUT_SIZE;
-      var row0Offset = y0 * imgW;
-      var row1Offset = y1p * imgW;
+    for (var b = 0; b < batchSize; b++) {
+      var rad = (angles[b] * Math.PI) / 180.0;
+      var cosA = Math.cos(rad);
+      var sinA = Math.sin(rad);
+      var batchOffset = b * sampleSize;
 
-      for (var dx = 0; dx < INPUT_SIZE; dx++) {
-        var sx = (dx + 0.5) * scaleX - 0.5 + x1;
-        if (sx < x1) sx = x1;
-        if (sx > maxSrcX) sx = maxSrcX;
-        var x0 = Math.floor(sx);
-        var x1p = x0 + 1 <= maxSrcX ? x0 + 1 : maxSrcX;
-        var fx = sx - x0;
-        var wx0 = 1.0 - fx;
+      for (var dy = 0; dy < INPUT_HEIGHT; dy++) {
+        var v = ((dy + 0.5) * invH - 0.5) * patchSpan;
+        var rowOutOffset = batchOffset + dy * INPUT_WIDTH;
 
-        var w00 = wx0 * wy0;
-        var w10 = fx * wy0;
-        var w01 = wx0 * fy;
-        var w11 = fx * fy;
+        for (var dx = 0; dx < INPUT_WIDTH; dx++) {
+          var u = ((dx + 0.5) * invW - 0.5) * patchSpan;
 
-        var i00 = (row0Offset + x0) * 4;
-        var i10 = (row0Offset + x1p) * 4;
-        var i01 = (row1Offset + x0) * 4;
-        var i11 = (row1Offset + x1p) * 4;
+          var sx = cxPx + u * cosA - v * sinA;
+          var sy = cyPx + u * sinA + v * cosA;
+          if (sx < 0) sx = 0;
+          else if (sx > maxX) sx = maxX;
+          if (sy < 0) sy = 0;
+          else if (sy > maxY) sy = maxY;
 
-        var r = (rgba[i00] * w00 + rgba[i10] * w10 + rgba[i01] * w01 + rgba[i11] * w11) * inv255;
-        var g = (rgba[i00 + 1] * w00 + rgba[i10 + 1] * w10 + rgba[i01 + 1] * w01 + rgba[i11 + 1] * w11) * inv255;
-        var b = (rgba[i00 + 2] * w00 + rgba[i10 + 2] * w10 + rgba[i01 + 2] * w01 + rgba[i11 + 2] * w11) * inv255;
+          var x0 = Math.floor(sx);
+          var y0 = Math.floor(sy);
+          var x1p = x0 + 1 <= maxX ? x0 + 1 : maxX;
+          var y1p = y0 + 1 <= maxY ? y0 + 1 : maxY;
+          var fx = sx - x0;
+          var fy = sy - y0;
+          var wx0 = 1.0 - fx;
+          var wy0 = 1.0 - fy;
 
-        var outIdx = rowOutOffset + dx;
-        nchw[outIdx] = r;
-        nchw[planeSize + outIdx] = g;
-        nchw[2 * planeSize + outIdx] = b;
+          var w00 = wx0 * wy0;
+          var w10 = fx * wy0;
+          var w01 = wx0 * fy;
+          var w11 = fx * fy;
+
+          var row0 = y0 * imgW;
+          var row1 = y1p * imgW;
+          var i00 = (row0 + x0) * 4;
+          var i10 = (row0 + x1p) * 4;
+          var i01 = (row1 + x0) * 4;
+          var i11 = (row1 + x1p) * 4;
+
+          var r = rgba[i00] * w00 + rgba[i10] * w10 + rgba[i01] * w01 + rgba[i11] * w11;
+          var g = rgba[i00 + 1] * w00 + rgba[i10 + 1] * w10 + rgba[i01 + 1] * w01 + rgba[i11 + 1] * w11;
+          var bl = rgba[i00 + 2] * w00 + rgba[i10 + 2] * w10 + rgba[i01 + 2] * w01 + rgba[i11 + 2] * w11;
+
+          var outIdx = rowOutOffset + dx;
+          nchw[outIdx] = bl * inv1275 - 1.0;
+          nchw[planeSize + outIdx] = g * inv1275 - 1.0;
+          nchw[2 * planeSize + outIdx] = r * inv1275 - 1.0;
+        }
       }
     }
 
@@ -111,92 +169,158 @@
   }
 
   /**
-   * Preserves already-softmaxed probabilities (all in [0, 1] and sum within 1e-2 of 1.0),
-   * otherwise applies numerically stable softmax to raw logits.
+   * CTC greedy decode for a batch tensor of shape [batchSize, timeSteps, numClasses].
+   * Skips blank (0) and consecutive duplicate indices, maps ALNUM_INDEX_MAP + space (6624),
+   * and returns [{ text, confidence }, ...].
    */
-  function logitsToProbs(raw) {
-    if (!raw || raw.length === 0) {
-      return new Float32Array(0);
+  function ctcGreedyDecodeBatch(data, batchSize, timeSteps, numClasses) {
+    var classes = numClasses || NUM_CLASSES;
+    var results = [];
+    if (!data || batchSize <= 0 || timeSteps <= 0 || classes <= 0) {
+      return results;
     }
-    var n = raw.length;
-    var allUnit = true;
-    var sum = 0;
-    var maxVal = -Infinity;
 
-    for (var i = 0; i < n; i++) {
-      var v = raw[i];
-      if (!Number.isFinite(v)) {
-        allUnit = false;
-      } else {
-        if (v < 0 || v > 1) allUnit = false;
-        sum += v;
-        if (v > maxVal) maxVal = v;
+    var strideBatch = timeSteps * classes;
+    for (var b = 0; b < batchSize; b++) {
+      var batchBase = b * strideBatch;
+      var prevIdx = -1;
+      var text = '';
+      var probSum = 0;
+      var probCount = 0;
+
+      for (var t = 0; t < timeSteps; t++) {
+        var tBase = batchBase + t * classes;
+        var bestIdx = 0;
+        var bestProb = -Infinity;
+
+        for (var c = 0; c < classes; c++) {
+          var p = data[tBase + c];
+          if (p > bestProb) {
+            bestProb = p;
+            bestIdx = c;
+          }
+        }
+
+        if (bestIdx !== 0 && bestIdx !== prevIdx) {
+          if (bestIdx === SPACE_INDEX) {
+            text += ' ';
+          } else if (ALNUM_INDEX_MAP[bestIdx]) {
+            text += ALNUM_INDEX_MAP[bestIdx];
+            if (Number.isFinite(bestProb)) {
+              probSum += bestProb;
+              probCount += 1;
+            }
+          }
+        }
+        prevIdx = bestIdx;
+      }
+
+      results.push({
+        text: text.trim(),
+        confidence: probCount > 0 ? round4(probSum / probCount) : 0
+      });
+    }
+
+    return results;
+  }
+
+  function resolveBreakpointsBundle(opts) {
+    if (opts && opts.breakpoints && opts.breakpoints.drugs) {
+      return opts.breakpoints;
+    }
+    if (root && root.ADLMS_BREAKPOINTS && root.ADLMS_BREAKPOINTS.drugs) {
+      return root.ADLMS_BREAKPOINTS;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.ADLMS_BREAKPOINTS && globalThis.ADLMS_BREAKPOINTS.drugs) {
+      return globalThis.ADLMS_BREAKPOINTS;
+    }
+    if (_cachedNodeBreakpoints) {
+      return _cachedNodeBreakpoints;
+    }
+    if (typeof require === 'function' && typeof __dirname === 'string') {
+      try {
+        var fs = require('fs');
+        var path = require('path');
+        var vm = require('vm');
+        var bpPath = path.resolve(__dirname, '../breakpoints_data.js');
+        if (fs.existsSync(bpPath)) {
+          var code = fs.readFileSync(bpPath, 'utf-8');
+          var sandbox = { window: {} };
+          vm.runInNewContext(code, sandbox);
+          if (sandbox.window && sandbox.window.ADLMS_BREAKPOINTS) {
+            _cachedNodeBreakpoints = sandbox.window.ADLMS_BREAKPOINTS;
+            return _cachedNodeBreakpoints;
+          }
+        }
+      } catch (_err) {
+        // Ignore Node lazy-load failure; caller will handle null bundle
       }
     }
+    return null;
+  }
 
-    if (allUnit && Math.abs(sum - 1.0) <= 1e-2) {
-      return raw instanceof Float32Array ? raw : new Float32Array(raw);
-    }
-
-    var probs = new Float32Array(n);
-    if (!Number.isFinite(maxVal)) {
-      return probs;
-    }
-
-    var expSum = 0;
-    for (var j = 0; j < n; j++) {
-      var val = raw[j];
-      var e = Number.isFinite(val) ? Math.exp(val - maxVal) : 0;
-      probs[j] = e;
-      expSum += e;
-    }
-
-    if (expSum > 0) {
-      for (var k = 0; k < n; k++) {
-        probs[k] /= expSum;
-      }
-    }
-
-    return probs;
+  function isKnownWhonetCode(candidate, drugs, aliases) {
+    if (!candidate) return false;
+    if (candidate === 'PTZ') return true;
+    if (drugs && Object.prototype.hasOwnProperty.call(drugs, candidate)) return true;
+    if (aliases && Object.prototype.hasOwnProperty.call(aliases, candidate)) return true;
+    return false;
   }
 
   /**
-   * Returns { code, abx_code, cls_confidence }, falling back to 'UNK' when
-   * probability vector is invalid or top probability < threshold.
+   * Match decoded OCR text against WHONET/EUCAST dictionary (ADLMS_BREAKPOINTS.drugs + aliases + PTZ).
+   * Strips trailing potency digits (e.g., IPM10 -> IPM, CTX30 -> CTX), enforces 1-letter guard
+   * (isolated single token AND confidence >= 0.85), and falls back to 'UNK' below threshold.
    */
-  function predictTopClass(probs, threshold) {
-    var thresh = typeof threshold === 'number' && Number.isFinite(threshold)
-      ? threshold
+  function matchWhonetCode(text, confidence, breakpointsBundle, opts) {
+    var o = opts || {};
+    var threshold = typeof o.threshold === 'number' && Number.isFinite(o.threshold)
+      ? o.threshold
       : CONFIDENCE_THRESHOLD;
+    var singleMinConf = typeof o.singleLetterMinConf === 'number' && Number.isFinite(o.singleLetterMinConf)
+      ? o.singleLetterMinConf
+      : SINGLE_LETTER_MIN_CONF;
 
-    if (!probs || probs.length !== DISK_CLS_CLASSES.length) {
+    if (!Number.isFinite(confidence) || confidence < threshold) {
       return { code: 'UNK', abx_code: 'UNK', cls_confidence: 0 };
     }
 
-    var bestIdx = -1;
-    var bestProb = -1;
-    for (var i = 0; i < probs.length; i++) {
-      var p = probs[i];
-      if (Number.isFinite(p) && p > bestProb) {
-        bestProb = p;
-        bestIdx = i;
-      }
+    var bundle = breakpointsBundle || resolveBreakpointsBundle(o);
+    var drugs = bundle && bundle.drugs ? bundle.drugs : null;
+    var aliases = bundle && bundle.aliases ? bundle.aliases : null;
+    if (!drugs && !aliases) {
+      return { code: 'UNK', abx_code: 'UNK', cls_confidence: 0 };
     }
 
-    if (bestIdx < 0 || bestProb < thresh) {
+    var rawUp = String(text || '').toUpperCase();
+    var tokens = rawUp.match(/[A-Z0-9]+/g) || [];
+    if (tokens.length === 0) {
+      return { code: 'UNK', abx_code: 'UNK', cls_confidence: 0 };
+    }
+
+    for (var i = 0; i < tokens.length; i++) {
+      var tok = tokens[i];
+      var stripped = tok.replace(/\d+$/, '');
+      if (!stripped) continue;
+
+      if (!isKnownWhonetCode(stripped, drugs, aliases)) {
+        continue;
+      }
+
+      if (stripped.length === 1) {
+        if (tokens.length !== 1 || confidence < singleMinConf) {
+          continue;
+        }
+      }
+
       return {
-        code: 'UNK',
-        abx_code: 'UNK',
-        cls_confidence: bestProb >= 0 ? round4(bestProb) : 0
+        code: stripped,
+        abx_code: stripped,
+        cls_confidence: round4(confidence)
       };
     }
 
-    var label = DISK_CLS_CLASSES[bestIdx];
-    return {
-      code: label,
-      abx_code: label,
-      cls_confidence: round4(bestProb)
-    };
+    return { code: 'UNK', abx_code: 'UNK', cls_confidence: 0 };
   }
 
   async function getOrCreateClassifierSession(ortObj, modelUrl) {
@@ -241,7 +365,7 @@
   }
 
   /**
-   * Stage 2 classification over an array of Stage 1 detections.
+   * Stage 2 PP-OCRv3 8-angle classification over Stage 1 detections.
    * Mutates each detection's `code`, `abx_code`, and `cls_confidence` in place and returns `detections`.
    */
   async function classifyDetections(ortObj, rgba, imgW, imgH, detections, opts) {
@@ -250,10 +374,9 @@
     }
 
     var o = opts || {};
-    var threshold = typeof o.threshold === 'number' && Number.isFinite(o.threshold)
-      ? o.threshold
-      : CONFIDENCE_THRESHOLD;
     var modelUrl = o.modelUrl || DEFAULT_MODEL_URL;
+    var angles = Array.isArray(o.angles) && o.angles.length > 0 ? o.angles : ROTATION_ANGLES;
+    var bundle = resolveBreakpointsBundle(o);
 
     if (!ortObj || typeof ortObj.Tensor !== 'function' || !rgba) {
       for (var u = 0; u < detections.length; u++) {
@@ -270,12 +393,21 @@
       return detections;
     }
 
-    var inputName = (session.inputNames && session.inputNames[0]) || 'images';
-    var outputName = (session.outputNames && session.outputNames[0]) || 'output0';
+    var inputName = (session.inputNames && session.inputNames[0]) || 'x';
+    var outputName = (session.outputNames && session.outputNames[0]) || 'softmax_5.tmp_0';
+    var batchSize = angles.length;
 
     for (var i = 0; i < detections.length; i++) {
       var det = detections[i];
-      var nchw = cropDiskPatchToNchw(rgba, imgW, imgH, det.cx_px, det.cy_px, det.disk_diam_px);
+      var nchw = cropRotatedDiskPatchesToNchw(
+        rgba,
+        imgW,
+        imgH,
+        det.cx_px,
+        det.cy_px,
+        det.disk_diam_px,
+        angles
+      );
       if (!nchw) {
         setUnknownFallback(det);
         continue;
@@ -284,20 +416,29 @@
       var inputTensor = null;
       var outputs = null;
       try {
-        inputTensor = new ortObj.Tensor('float32', nchw, [1, 3, INPUT_SIZE, INPUT_SIZE]);
+        inputTensor = new ortObj.Tensor('float32', nchw, [batchSize, 3, INPUT_HEIGHT, INPUT_WIDTH]);
         var feeds = {};
         feeds[inputName] = inputTensor;
         outputs = await session.run(feeds);
 
         var outTensor = outputs && (outputs[outputName] || outputs[Object.keys(outputs)[0]]);
-        if (!outTensor || !outTensor.data || outTensor.data.length !== DISK_CLS_CLASSES.length) {
+        if (!outTensor || !outTensor.data || outTensor.data.length < batchSize * NUM_CLASSES) {
           setUnknownFallback(det);
         } else {
-          var probs = logitsToProbs(outTensor.data);
-          var pred = predictTopClass(probs, threshold);
-          det.code = pred.code;
-          det.abx_code = pred.abx_code;
-          det.cls_confidence = pred.cls_confidence;
+          var timeSteps = Math.floor(outTensor.data.length / (batchSize * NUM_CLASSES));
+          var decodedList = ctcGreedyDecodeBatch(outTensor.data, batchSize, timeSteps, NUM_CLASSES);
+          var bestMatch = { code: 'UNK', abx_code: 'UNK', cls_confidence: 0 };
+
+          for (var a = 0; a < decodedList.length; a++) {
+            var m = matchWhonetCode(decodedList[a].text, decodedList[a].confidence, bundle, o);
+            if (m.code !== 'UNK' && m.cls_confidence > bestMatch.cls_confidence) {
+              bestMatch = m;
+            }
+          }
+
+          det.code = bestMatch.code;
+          det.abx_code = bestMatch.abx_code;
+          det.cls_confidence = bestMatch.cls_confidence;
         }
       } catch (_err) {
         setUnknownFallback(det);
@@ -321,14 +462,20 @@
   }
 
   return {
-    DISK_CLS_CLASSES: DISK_CLS_CLASSES,
-    CONFIDENCE_THRESHOLD: CONFIDENCE_THRESHOLD,
-    INPUT_SIZE: INPUT_SIZE,
-    PAD_RATIO: PAD_RATIO,
     DEFAULT_MODEL_URL: DEFAULT_MODEL_URL,
-    cropDiskPatchToNchw: cropDiskPatchToNchw,
-    logitsToProbs: logitsToProbs,
-    predictTopClass: predictTopClass,
+    INPUT_HEIGHT: INPUT_HEIGHT,
+    INPUT_WIDTH: INPUT_WIDTH,
+    INNER_RADIUS_RATIO: INNER_RADIUS_RATIO,
+    ROTATION_ANGLES: ROTATION_ANGLES,
+    CONFIDENCE_THRESHOLD: CONFIDENCE_THRESHOLD,
+    SINGLE_LETTER_MIN_CONF: SINGLE_LETTER_MIN_CONF,
+    NUM_CLASSES: NUM_CLASSES,
+    SPACE_INDEX: SPACE_INDEX,
+    ALNUM_INDEX_MAP: ALNUM_INDEX_MAP,
+    cropRotatedDiskPatchesToNchw: cropRotatedDiskPatchesToNchw,
+    ctcGreedyDecodeBatch: ctcGreedyDecodeBatch,
+    resolveBreakpointsBundle: resolveBreakpointsBundle,
+    matchWhonetCode: matchWhonetCode,
     getOrCreateClassifierSession: getOrCreateClassifierSession,
     classifyDetections: classifyDetections
   };
