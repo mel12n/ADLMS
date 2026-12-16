@@ -1,4 +1,4 @@
-const CACHE_NAME = 'deephalo-adlms-v1.10-network-first';
+const CACHE_NAME = 'deephalo-adlms-v1.11-network-first';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -8,7 +8,7 @@ const PRECACHE_ASSETS = [
   './camera_capture_ui.js',
   './breakpoints_data.js',
   './plates_data.js',
-  './models/disk_cls.onnx',
+  './models/ppocr_rec.onnx',
   './inference/disk_classifier.js',
   './manifest.webmanifest',
   './icons/option-3-refined-aperture-d.svg',
