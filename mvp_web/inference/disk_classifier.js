@@ -507,8 +507,13 @@
    */
   function isClosedOcrMode(opts) {
     if (opts && opts.ocrMode === 'closed') return true;
+    if (opts && opts.ocrMode === 'ppocr') return false;
     if (typeof window !== 'undefined' && window.location && window.location.search) {
-      return /(?:^|[?&])ocr=closed(?:&|$)/i.test(window.location.search);
+      if (/(?:^|[?&])ocr=ppocr(?:&|$)/i.test(window.location.search)) return false;
+      if (/(?:^|[?&])ocr=closed(?:&|$)/i.test(window.location.search)) return true;
+    }
+    if (root && root.ADLMS_NATIVE_ORT && typeof root.ADLMS_NATIVE_ORT.isAvailable === 'function' && root.ADLMS_NATIVE_ORT.isAvailable()) {
+      return true;
     }
     return false;
   }

@@ -202,6 +202,14 @@
     if (_sessionCache[variant.id]) {
       return _sessionCache[variant.id];
     }
+    if (typeof window !== 'undefined' && window.ADLMS_NATIVE_ORT && typeof window.ADLMS_NATIVE_ORT.createNativeSession === 'function') {
+      var nativeKey = variant.modelUrl || variant.url || variant.path || variant.id;
+      var nativeSess = window.ADLMS_NATIVE_ORT.createNativeSession(nativeKey);
+      if (nativeSess) {
+        _sessionCache[variant.id] = nativeSess;
+        return nativeSess;
+      }
+    }
     var modelUrl = MODELS_BASE_PATH + variant.filename;
     var devMem = (typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number') ? navigator.deviceMemory : 0;
     var useMemArena = devMem >= 4;

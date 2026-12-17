@@ -1,0 +1,9 @@
+{
+  "train_crops": 318,
+  "num_classes": 42,
+  "valid_crops": 63,
+  "onnx_kb": 51.8,
+  "train_sec": 329.3,
+  "eval_ms_total": 13.3,
+  "eval_ms_per_disk": 0.21
+}

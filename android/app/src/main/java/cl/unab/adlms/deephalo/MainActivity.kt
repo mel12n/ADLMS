@@ -12,6 +12,8 @@ import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -39,9 +41,29 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra("native_bench", false) == true) {
+            runNativeBenchmarkScreen(intent.getIntExtra("native_bench_runs", 10))
+            return
+        }
         fileChooserHelper = FileChooserHelper(this)
         exportBridge = ExportBridge(this)
         createAndBindWebView()
+    }
+
+    private fun runNativeBenchmarkScreen(runs: Int) {
+        val tv = TextView(this).apply {
+            textSize = 12f
+            setPadding(24, 24, 24, 24)
+            text = "Running ADLMS Native ORT Benchmark (runs=$runs)...\n"
+        }
+        val scroll = ScrollView(this).apply { addView(tv) }
+        setContentView(scroll)
+        NativeOrtBenchmark.runAsync(this, runs = runs) { line ->
+            runOnUiThread {
+                tv.append("$line\n")
+                scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -99,6 +121,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             addJavascriptInterface(exportBridge, "AndroidExport")
+            addJavascriptInterface(NativeOrtBridge(this@MainActivity), "AndroidOrt")
             setDownloadListener(exportBridge)
         }
         webView = view
@@ -129,6 +152,7 @@ class MainActivity : ComponentActivity() {
                 "bench" -> parts[1].toIntOrNull()?.let { it in 1..50 } ?: false
                 "model" -> Regex("^[a-zA-Z0-9_]+$").matches(parts[1])
                 "simd" -> parts[1] == "0" || parts[1] == "1"
+                "ocr" -> parts[1] == "closed" || parts[1] == "ppocr"
                 else -> false
             }
         }

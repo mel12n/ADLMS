@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.webkit.WebViewAssetLoader
+import java.io.ByteArrayInputStream
 import java.util.Locale
 
 class EdgeAssetClient(
@@ -30,6 +31,34 @@ class EdgeAssetClient(
         view: WebView,
         request: WebResourceRequest,
     ): WebResourceResponse? {
+        if (request.url.host == ASSET_DOMAIN && request.url.path == "/native-ort/result") {
+            val id = request.url.getQueryParameter("id")
+            val bytes = NativeOrtBridge.takeResult(id) ?: return WebResourceResponse(
+                "text/plain",
+                "utf-8",
+                404,
+                "Not Found",
+                mapOf(
+                    "Cross-Origin-Opener-Policy" to "same-origin",
+                    "Cross-Origin-Embedder-Policy" to "require-corp",
+                    "Cross-Origin-Resource-Policy" to "same-origin",
+                ),
+                ByteArrayInputStream(ByteArray(0)),
+            )
+            return WebResourceResponse(
+                "application/octet-stream",
+                null,
+                200,
+                "OK",
+                mapOf(
+                    "Cross-Origin-Opener-Policy" to "same-origin",
+                    "Cross-Origin-Embedder-Policy" to "require-corp",
+                    "Cross-Origin-Resource-Policy" to "same-origin",
+                    "Cache-Control" to "no-store",
+                ),
+                ByteArrayInputStream(bytes),
+            )
+        }
         val response = assetLoader.shouldInterceptRequest(request.url) ?: return null
         resolveMimeType(request.url.path)?.let { response.mimeType = it }
         val headers = (response.responseHeaders?.toMutableMap() ?: mutableMapOf()).apply {

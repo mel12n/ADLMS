@@ -15,7 +15,7 @@ android {
         versionName = "1.6.0"
 
         ndk {
-            abiFilters += "armeabi-v7a"
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
     }
 
@@ -47,4 +47,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.webkit:webkit:1.18.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 }
