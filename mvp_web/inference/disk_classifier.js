@@ -14,6 +14,10 @@
   'use strict';
 
   var DEFAULT_MODEL_URL = './models/ppocr_rec.onnx';
+  var CLOSED_MODEL_URL = './models/closed_disk_cls.onnx';
+  var CLOSED_INPUT_SIZE = 64;
+  var CLOSED_CONFIDENCE_THRESHOLD = 0.50;
+  var CLOSED_CLASSES = ['AK','AM','AMC','AMP','ATM','CAZ','CIP','CN','CRO','CTX','CXM','DA','E','ETP','F','FD','FEP','FOX','GM','INNER','IPM','LEV','LZD','MEM','MH','MUP','MXF','NOR','P','PRL','QD','RD','S','SAM','SXT','TE','TEC','TGC','TOB','TPZ','TZP','VA'];
   var INPUT_HEIGHT = 48;
   var INPUT_WIDTH = 96;
   var INNER_RADIUS_RATIO = 0.85;
@@ -351,6 +355,13 @@
     if (ortCache[url]) {
       return ortCache[url];
     }
+    if (root && root.ADLMS_NATIVE_ORT && typeof root.ADLMS_NATIVE_ORT.createNativeSession === 'function') {
+      var nativeSess = root.ADLMS_NATIVE_ORT.createNativeSession(url);
+      if (nativeSess) {
+        ortCache[url] = nativeSess;
+        return nativeSess;
+      }
+    }
 
     try {
       var devMem = (typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number') ? navigator.deviceMemory : 0;
@@ -494,12 +505,136 @@
    * Pass 2 (FINE_ANGLES) across only the M detections still marked 'UNK' ([M*8, 3, 48, 96]).
    * Mutates each detection's `code`, `abx_code`, and `cls_confidence` in place and returns `detections`.
    */
+  function isClosedOcrMode(opts) {
+    if (opts && opts.ocrMode === 'closed') return true;
+    if (typeof window !== 'undefined' && window.location && window.location.search) {
+      return /(?:^|[?&])ocr=closed(?:&|$)/i.test(window.location.search);
+    }
+    return false;
+  }
+
+  function cropClosedDisksToNchw(rgba, imgW, imgH, detections) {
+    var size = CLOSED_INPUT_SIZE;
+    var plane = size * size;
+    var sampleSize = 3 * plane;
+    var nchw = new Float32Array(detections.length * sampleSize);
+    var maxX = imgW - 1;
+    var maxY = imgH - 1;
+    var inv1275 = 1.0 / 127.5;
+    var invS = 1.0 / size;
+
+    for (var d = 0; d < detections.length; d++) {
+      var det = detections[d];
+      var halfSide = Math.max(4, (det.disk_diam_px / 2.0) * 0.85);
+      var span = 2.0 * halfSide;
+      var startX = det.cx_px - halfSide;
+      var startY = det.cy_px - halfSide;
+      var batchOffset = d * sampleSize;
+
+      for (var dy = 0; dy < size; dy++) {
+        var sy = startY + (dy + 0.5) * invS * span;
+        if (sy < 0) sy = 0; else if (sy > maxY) sy = maxY;
+        var y0 = Math.floor(sy);
+        var y1p = y0 + 1 <= maxY ? y0 + 1 : maxY;
+        var fy = sy - y0;
+        var wy0 = 1.0 - fy;
+        var row0 = y0 * imgW;
+        var row1 = y1p * imgW;
+        var rowOut = batchOffset + dy * size;
+
+        for (var dx = 0; dx < size; dx++) {
+          var sx = startX + (dx + 0.5) * invS * span;
+          if (sx < 0) sx = 0; else if (sx > maxX) sx = maxX;
+          var x0 = Math.floor(sx);
+          var x1p = x0 + 1 <= maxX ? x0 + 1 : maxX;
+          var fx = sx - x0;
+          var wx0 = 1.0 - fx;
+
+          var w00 = wx0 * wy0, w10 = fx * wy0, w01 = wx0 * fy, w11 = fx * fy;
+          var i00 = (row0 + x0) * 4, i10 = (row0 + x1p) * 4, i01 = (row1 + x0) * 4, i11 = (row1 + x1p) * 4;
+          var r = rgba[i00] * w00 + rgba[i10] * w10 + rgba[i01] * w01 + rgba[i11] * w11;
+          var g = rgba[i00 + 1] * w00 + rgba[i10 + 1] * w10 + rgba[i01 + 1] * w01 + rgba[i11 + 1] * w11;
+          var b = rgba[i00 + 2] * w00 + rgba[i10 + 2] * w10 + rgba[i01 + 2] * w01 + rgba[i11 + 2] * w11;
+
+          var outIdx = rowOut + dx;
+          nchw[outIdx] = r * inv1275 - 1.0;
+          nchw[plane + outIdx] = g * inv1275 - 1.0;
+          nchw[2 * plane + outIdx] = b * inv1275 - 1.0;
+        }
+      }
+    }
+    return nchw;
+  }
+
+  async function classifyDetectionsClosed(ortObj, rgba, imgW, imgH, detections) {
+    var session = await getOrCreateClassifierSession(ortObj, CLOSED_MODEL_URL);
+    if (!session || typeof session.run !== 'function') {
+      for (var u = 0; u < detections.length; u++) setUnknownFallback(detections[u]);
+      return detections;
+    }
+    var nchw = cropClosedDisksToNchw(rgba, imgW, imgH, detections);
+    var inName = (session.inputNames && session.inputNames[0]) || 'input';
+    var outName = (session.outputNames && session.outputNames[0]) || 'logits';
+    var inputTensor = null;
+    var outputs = null;
+    try {
+      inputTensor = new ortObj.Tensor('float32', nchw, [detections.length, 3, CLOSED_INPUT_SIZE, CLOSED_INPUT_SIZE]);
+      var feeds = {};
+      feeds[inName] = inputTensor;
+      outputs = await session.run(feeds);
+      var outT = outputs && (outputs[outName] || outputs[Object.keys(outputs)[0]]);
+      var numCls = CLOSED_CLASSES.length;
+      if (!outT || !outT.data || outT.data.length < detections.length * numCls) {
+        for (var k = 0; k < detections.length; k++) setUnknownFallback(detections[k]);
+        return detections;
+      }
+      for (var d = 0; d < detections.length; d++) {
+        var base = d * numCls;
+        var maxLogit = -Infinity;
+        for (var c = 0; c < numCls; c++) {
+          if (outT.data[base + c] > maxLogit) maxLogit = outT.data[base + c];
+        }
+        var sumExp = 0;
+        var bestIdx = 0;
+        var bestExp = -1;
+        for (var c2 = 0; c2 < numCls; c2++) {
+          var e = Math.exp(outT.data[base + c2] - maxLogit);
+          sumExp += e;
+          if (e > bestExp) { bestExp = e; bestIdx = c2; }
+        }
+        var conf = sumExp > 0 ? bestExp / sumExp : 0;
+        var code = CLOSED_CLASSES[bestIdx] || 'UNK';
+        if (conf >= CLOSED_CONFIDENCE_THRESHOLD && code !== 'INNER' && code !== 'UNK') {
+          detections[d].code = code;
+          detections[d].abx_code = code;
+          detections[d].cls_confidence = conf;
+        } else {
+          setUnknownFallback(detections[d]);
+        }
+      }
+    } catch (_err) {
+      for (var eIdx = 0; eIdx < detections.length; eIdx++) setUnknownFallback(detections[eIdx]);
+    } finally {
+      if (inputTensor && typeof inputTensor.dispose === 'function') inputTensor.dispose();
+      if (outputs) {
+        var ks = Object.keys(outputs);
+        for (var j = 0; j < ks.length; j++) {
+          if (outputs[ks[j]] && typeof outputs[ks[j]].dispose === 'function') outputs[ks[j]].dispose();
+        }
+      }
+    }
+    return detections;
+  }
+
   async function classifyDetections(ortObj, rgba, imgW, imgH, detections, opts) {
     if (!Array.isArray(detections) || detections.length === 0) {
       return detections || [];
     }
 
     var o = opts || {};
+    if (isClosedOcrMode(o) && ortObj && typeof ortObj.Tensor === 'function' && rgba) {
+      return classifyDetectionsClosed(ortObj, rgba, imgW, imgH, detections);
+    }
     var modelUrl = o.modelUrl || DEFAULT_MODEL_URL;
     var hasCustomAngles = Array.isArray(o.angles) && o.angles.length > 0;
     var bundle = resolveBreakpointsBundle(o);
