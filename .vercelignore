@@ -1,0 +1,32 @@
+# Datasets, entrenamiento y resultados
+data/
+results/
+exports/
+runs/
+docs/
+configs/
+scripts/
+src/
+tests/
+android/
+
+# Planificación y tooling local
+.planning/
+.gsd/
+.agents/
+.playwright-mcp/
+.pytest_cache/
+graphify-out/
+__pycache__/
+
+# Entornos virtuales
+venv/
+.venv-train/
+
+# Modelos PyTorch y archivos locales pesados
+*.pt
+*.traineddata
+*.csv
+*.py
+*.bat
+*.md
