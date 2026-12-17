@@ -334,110 +334,121 @@
 
     // 3. Postprocess: YOLO11n-seg decode + post-ROI CLAHE high-res disk refinement + 36-ray Sobel CV
     var tPost0 = performance.now();
+    var tDec0 = performance.now();
     var decoded = decoder.decodeYoloSeg(out0Data, out1Data, out0Dims, out1Dims, prep.lb, {
       confThresh: o.confThresh,
       iouThresh: o.iouThresh,
       maxDet: o.maxDet,
       zoneMaskThreshold: o.zoneMaskThreshold
     });
+    var decodeMs = round1(performance.now() - tDec0);
+    var cvMs = 0;
+    var ocrMs = 0;
 
-    var origRgba = extractOriginalRgba(img, prep.origW, prep.origH);
-    var plateRoi = (root && root.ADLMS_PLATE_ROI) || (typeof require === 'function' ? safeRequire('./plate_roi.js') : null);
-    var grayBlurred;
-    if (plateRoi && typeof plateRoi.applyTileClaheLuminance === 'function') {
-      var claheLum = plateRoi.applyTileClaheLuminance(origRgba, prep.origW, prep.origH, {
-        tilesX: 8,
-        tilesY: 8,
-        clipLimit: 2.0
-      });
-      grayBlurred = blurLuminance3x3(claheLum, prep.origW, prep.origH);
-    } else {
-      grayBlurred = sobel.extractBlurredLuminance(origRgba, prep.origW, prep.origH);
-    }
+    if (decoded.detections.length > 0) {
+      var tCv0 = performance.now();
+      var origRgba = extractOriginalRgba(img, prep.origW, prep.origH);
+      var plateRoi = (root && root.ADLMS_PLATE_ROI) || (typeof require === 'function' ? safeRequire('./plate_roi.js') : null);
+      var grayBlurred;
+      if (plateRoi && typeof plateRoi.applyTileClaheLuminance === 'function') {
+        var claheLum = plateRoi.applyTileClaheLuminance(origRgba, prep.origW, prep.origH, {
+          tilesX: 8,
+          tilesY: 8,
+          clipLimit: 2.0
+        });
+        grayBlurred = blurLuminance3x3(claheLum, prep.origW, prep.origH);
+      } else {
+        grayBlurred = sobel.extractBlurredLuminance(origRgba, prep.origW, prep.origH);
+      }
 
-    // High-res (<= 1024 px) 6.0 mm disk diameter refinement (D-04, D-06)
-    var oldFScale = decoded.scale_mm_per_px;
-    var refinedDiskDiams = [];
-    for (var di = 0; di < decoded.detections.length; di++) {
-      var dDet = decoded.detections[di];
-      dDet.raw_yolo_diam_mm = dDet.diam_mm;
-      if (typeof sobel.refineDiskDiameterPx === 'function' && dDet.disk_diam_px > 0) {
-        var refinedPx = sobel.refineDiskDiameterPx(
-          grayBlurred,
-          prep.origW,
-          prep.origH,
-          dDet.cx_px,
-          dDet.cy_px,
-          dDet.disk_diam_px
-        );
-        if (refinedPx > 0) {
-          dDet.raw_yolo_disk_diam_px = dDet.disk_diam_px;
-          dDet.disk_diam_px = refinedPx;
-          refinedDiskDiams.push(refinedPx);
+      // High-res (<= 1024 px) 6.0 mm disk diameter refinement (D-04, D-06)
+      var oldFScale = decoded.scale_mm_per_px;
+      var refinedDiskDiams = [];
+      for (var di = 0; di < decoded.detections.length; di++) {
+        var dDet = decoded.detections[di];
+        dDet.raw_yolo_diam_mm = dDet.diam_mm;
+        if (typeof sobel.refineDiskDiameterPx === 'function' && dDet.disk_diam_px > 0) {
+          var refinedPx = sobel.refineDiskDiameterPx(
+            grayBlurred,
+            prep.origW,
+            prep.origH,
+            dDet.cx_px,
+            dDet.cy_px,
+            dDet.disk_diam_px
+          );
+          if (refinedPx > 0) {
+            dDet.raw_yolo_disk_diam_px = dDet.disk_diam_px;
+            dDet.disk_diam_px = refinedPx;
+            refinedDiskDiams.push(refinedPx);
+          }
         }
       }
-    }
 
-    if (refinedDiskDiams.length > 0) {
-      var refinedMedianPx = computeMedian(refinedDiskDiams);
-      if (refinedMedianPx > 0) {
-        var newPxPerMm = refinedMedianPx / 6.0;
-        var newMmPerPx = 6.0 / refinedMedianPx;
-        decoded.median_disk_px = round4(refinedMedianPx);
-        decoded.scale_px_per_mm = round4(newPxPerMm);
-        decoded.scale_mm_per_px = round4(newMmPerPx);
-        if (oldFScale > 0) {
-          for (var rj = 0; rj < decoded.detections.length; rj++) {
-            var rDet = decoded.detections[rj];
-            if (rDet.raw_yolo_diam_mm > 6.0 && rDet.zone_contour && rDet.zone_contour.length > 0) {
-              var rawYoloDiamPx = rDet.raw_yolo_diam_mm / oldFScale;
-              rDet.diam_mm = Math.max(6.0, round1(rawYoloDiamPx * newMmPerPx));
+      if (refinedDiskDiams.length > 0) {
+        var refinedMedianPx = computeMedian(refinedDiskDiams);
+        if (refinedMedianPx > 0) {
+          var newPxPerMm = refinedMedianPx / 6.0;
+          var newMmPerPx = 6.0 / refinedMedianPx;
+          decoded.median_disk_px = round4(refinedMedianPx);
+          decoded.scale_px_per_mm = round4(newPxPerMm);
+          decoded.scale_mm_per_px = round4(newMmPerPx);
+          if (oldFScale > 0) {
+            for (var rj = 0; rj < decoded.detections.length; rj++) {
+              var rDet = decoded.detections[rj];
+              if (rDet.raw_yolo_diam_mm > 6.0 && rDet.zone_contour && rDet.zone_contour.length > 0) {
+                var rawYoloDiamPx = rDet.raw_yolo_diam_mm / oldFScale;
+                rDet.diam_mm = Math.max(6.0, round1(rawYoloDiamPx * newMmPerPx));
+              }
             }
           }
         }
       }
-    }
 
-    var fScale = decoded.scale_mm_per_px;
-    for (var i = 0; i < decoded.detections.length; i++) {
-      var det = decoded.detections[i];
-      var diskRadiusPx = (det.disk_diam_px || decoded.median_disk_px || 20) * 0.5;
-      var cv = sobel.validateZoneGeometry(
-        grayBlurred,
-        prep.origW,
-        prep.origH,
-        det.hx_px,
-        det.hy_px,
-        diskRadiusPx,
-        det.diam_mm,
-        fScale
-      );
-      det.sobel_mm = cv.sobel_diam_mm;
-      det.delta_r_mm = cv.delta_r_mm;
-      det.geo_valid = cv.geo_valid;
-      det.geo_alert = cv.geo_alert;
-      det.geo_status = cv.geo_status;
-      det.geo_message = cv.geo_message;
-    }
-
-    // Stage 2: 48-class YOLO11n-cls disk identification (safe fallback to 'UNK')
-    var diskClassifier = (root && root.ADLMS_DISK_CLASSIFIER) || (typeof require === 'function' ? safeRequire('./disk_classifier.js') : null);
-    if (diskClassifier && typeof diskClassifier.classifyDetections === 'function' && decoded.detections.length > 0) {
-      if (typeof o.onStage === 'function') o.onStage('Leyendo códigos de antibióticos...');
-      try {
-        await diskClassifier.classifyDetections(
-          ortObj,
-          origRgba,
+      var fScale = decoded.scale_mm_per_px;
+      for (var i = 0; i < decoded.detections.length; i++) {
+        var det = decoded.detections[i];
+        var diskRadiusPx = (det.disk_diam_px || decoded.median_disk_px || 20) * 0.5;
+        var cv = sobel.validateZoneGeometry(
+          grayBlurred,
           prep.origW,
           prep.origH,
-          decoded.detections,
-          {
-            modelUrl: o.clsModelUrl,
-            threshold: o.clsThreshold
-          }
+          det.hx_px,
+          det.hy_px,
+          diskRadiusPx,
+          det.diam_mm,
+          fScale
         );
-      } catch (_clsErr) {
-        // Preserve Stage 1 'UNK' labels when Stage 2 classifier is unavailable
+        det.sobel_mm = cv.sobel_diam_mm;
+        det.delta_r_mm = cv.delta_r_mm;
+        det.geo_valid = cv.geo_valid;
+        det.geo_alert = cv.geo_alert;
+        det.geo_status = cv.geo_status;
+        det.geo_message = cv.geo_message;
+      }
+      cvMs = round1(performance.now() - tCv0);
+
+      // Stage 2: 48-class YOLO11n-cls disk identification (safe fallback to 'UNK')
+      var diskClassifier = (root && root.ADLMS_DISK_CLASSIFIER) || (typeof require === 'function' ? safeRequire('./disk_classifier.js') : null);
+      if (diskClassifier && typeof diskClassifier.classifyDetections === 'function') {
+        if (typeof o.onStage === 'function') o.onStage('Leyendo códigos de antibióticos...');
+        var tOcr0 = performance.now();
+        try {
+          await diskClassifier.classifyDetections(
+            ortObj,
+            origRgba,
+            prep.origW,
+            prep.origH,
+            decoded.detections,
+            {
+              modelUrl: o.clsModelUrl,
+              threshold: o.clsThreshold
+            }
+          );
+        } catch (_clsErr) {
+          // Preserve Stage 1 'UNK' labels when Stage 2 classifier is unavailable
+        } finally {
+          ocrMs = round1(performance.now() - tOcr0);
+        }
       }
     }
     var tPost1 = performance.now();
@@ -451,6 +462,9 @@
       inner_colony_count: decoded.inner_colony_count,
       preprocess_ms: round1(tPre1 - tPre0),
       inference_ms: round1(tInf1 - tInf0),
+      decode_ms: decodeMs,
+      cv_ms: cvMs,
+      ocr_ms: ocrMs,
       postprocess_ms: round1(tPost1 - tPost0),
       total_ms: round1(tPost1 - t0),
       runtime_mode: 'edge-wasm',
