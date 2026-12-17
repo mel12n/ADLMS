@@ -351,11 +351,13 @@
     }
 
     try {
+      var devMem = (typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number') ? navigator.deviceMemory : 0;
+      var useMemArena = devMem >= 4;
       var session = await ortObj.InferenceSession.create(url, {
         executionProviders: ['wasm'],
         graphOptimizationLevel: 'all',
-        enableCpuMemArena: true,
-        enableMemPattern: true
+        enableCpuMemArena: useMemArena,
+        enableMemPattern: useMemArena
       });
       ortCache[url] = session;
       return session;

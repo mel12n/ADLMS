@@ -159,19 +159,30 @@
 
     var simdParam = parseQueryParam(searchStr, 'simd');
     var useSimd = simdParam === '0' ? false : supportsWasmSimd();
+    var threadsParam = parseInt(parseQueryParam(searchStr, 'threads'), 10);
+    var isIsolated = typeof self !== 'undefined' && self.crossOriginIsolated === true;
+    var hwCores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 2;
+    var numThreads = isIsolated
+      ? (threadsParam > 0 ? Math.min(8, threadsParam) : Math.min(4, Math.max(2, hwCores)))
+      : 1;
+    var useProxy = numThreads > 1 || parseQueryParam(searchStr, 'proxy') === '1';
 
-    ortObj.env.wasm.wasmPaths = ORT_WASM_PATHS;
-    ortObj.env.wasm.numThreads = 1;
-    ortObj.env.wasm.proxy = false;
+    var wasmBase = (typeof window !== 'undefined' && window.location && window.location.href)
+      ? new URL('./vendor/ort/', window.location.href).href
+      : ORT_WASM_PATHS;
+
+    ortObj.env.wasm.wasmPaths = wasmBase;
+    ortObj.env.wasm.numThreads = numThreads;
+    ortObj.env.wasm.proxy = useProxy;
     ortObj.env.wasm.simd = useSimd;
 
     _ortConfigured = true;
     _simdEnabled = useSimd;
     return {
       simdEnabled: useSimd,
-      wasmPaths: ORT_WASM_PATHS,
-      numThreads: 1,
-      proxy: false
+      wasmPaths: wasmBase,
+      numThreads: numThreads,
+      proxy: useProxy
     };
   }
 
@@ -192,10 +203,12 @@
       return _sessionCache[variant.id];
     }
     var modelUrl = MODELS_BASE_PATH + variant.filename;
+    var devMem = (typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number') ? navigator.deviceMemory : 0;
+    var useMemArena = devMem >= 4;
     var session = await ortObj.InferenceSession.create(modelUrl, {
       executionProviders: ['wasm'],
-      enableCpuMemArena: false,
-      enableMemPattern: false,
+      enableCpuMemArena: useMemArena,
+      enableMemPattern: useMemArena,
       graphOptimizationLevel: 'all'
     });
     _sessionCache[variant.id] = session;
