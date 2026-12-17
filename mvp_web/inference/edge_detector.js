@@ -286,6 +286,7 @@
     var meta = o.meta || await loadModelMeta(o.fetchImpl);
     var variant = resolveModelVariant(meta, searchStr);
     var imgsz = variant.imgsz || 416;
+    if (typeof o.onStage === 'function') o.onStage('Cargando modelo IA...');
     var session = await getOrCreateSession(ortObj, variant);
 
     // 1. Preprocess
@@ -304,6 +305,7 @@
 
     var tInf0 = performance.now();
     try {
+      if (typeof o.onStage === 'function') o.onStage('Detectando discos y halos...');
       var feeds = {};
       feeds[inputName] = inputTensor;
       outputs = await session.run(feeds);
@@ -421,6 +423,7 @@
     // Stage 2: 48-class YOLO11n-cls disk identification (safe fallback to 'UNK')
     var diskClassifier = (root && root.ADLMS_DISK_CLASSIFIER) || (typeof require === 'function' ? safeRequire('./disk_classifier.js') : null);
     if (diskClassifier && typeof diskClassifier.classifyDetections === 'function' && decoded.detections.length > 0) {
+      if (typeof o.onStage === 'function') o.onStage('Leyendo códigos de antibióticos...');
       try {
         await diskClassifier.classifyDetections(
           ortObj,

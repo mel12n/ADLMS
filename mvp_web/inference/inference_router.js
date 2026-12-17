@@ -112,6 +112,7 @@
       var fetchFn = o.fetchImpl || (typeof fetch === 'function' ? fetch : null);
       if (fetchFn && o.dataUrl) {
         try {
+          if (typeof o.onStage === 'function') o.onStage('Detectando discos y halos...');
           var res = await fetchFn('/api/analyze', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

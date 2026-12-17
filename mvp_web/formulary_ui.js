@@ -42,16 +42,7 @@
           .filter(Boolean)
           .join(' ')
           .toLowerCase();
-        return {
-          key,
-          code: d.code || key,
-          name: d.name || key,
-          potency: d.potency || '',
-          atc: d.atc || '',
-          aliases: rev,
-          groups,
-          searchText,
-        };
+        return { key, code: d.code || key, name: d.name || key, potency: d.potency || '', atc: d.atc || '', aliases: rev, groups, searchText };
       })
       .sort((a, b) => a.code.localeCompare(b.code));
   }
@@ -126,6 +117,19 @@
     return { panelId, assignedCount: assignments.length, missingDrugs, assignments };
   }
 
+  function computeDiscCropRect(disc, imgW, imgH, ox, oy, scale) {
+    if (!disc || !imgW || !imgH || imgW <= 0 || imgH <= 0) return null;
+    const cx = (Number(disc.cx) || 0) - (Number(ox) || 0);
+    const cy = (Number(disc.cy) || 0) - (Number(oy) || 0);
+    const rDisk = Math.max(12, ((Number(scale) || 8) * 6) / 2);
+    const half = Math.round(rDisk * 1.45);
+    const sx = Math.max(0, Math.min(imgW - 1, Math.round(cx - half)));
+    const sy = Math.max(0, Math.min(imgH - 1, Math.round(cy - half)));
+    const ex = Math.max(sx + 1, Math.min(imgW, Math.round(cx + half)));
+    const ey = Math.max(sy + 1, Math.min(imgH, Math.round(cy + half)));
+    return { sx, sy, sw: ex - sx, sh: ey - sy, rDisk };
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -141,6 +145,8 @@
     let searchInput = null;
     let listEl = null;
     let titleEl = null;
+    let cropCanvas = null;
+    let previewMetaEl = null;
 
     function ensureModal() {
       if (modal) return modal;
@@ -159,24 +165,42 @@
       header.appendChild(titleEl);
       header.appendChild(closeBtn);
 
-      searchInput = document.createElement('input');
-      searchInput.type = 'search';
-      searchInput.id = 'formulary-search';
-      searchInput.className = 'formulary-search';
-      searchInput.placeholder = 'Buscar código, alias o fármaco (ej. AMP, CIP, Meropenem)...';
-      searchInput.autocomplete = 'off';
+      const previewWrap = el('div', 'formulary-preview-wrap');
+      cropCanvas = Object.assign(document.createElement('canvas'), { width: 120, height: 120, className: 'formulary-crop-canvas' });
+      previewMetaEl = el('div', 'formulary-preview-meta', '');
+      previewWrap.append(cropCanvas, previewMetaEl);
+
+      searchInput = Object.assign(document.createElement('input'), {
+        type: 'search', id: 'formulary-search', className: 'formulary-search',
+        placeholder: 'Buscar código, alias o fármaco (ej. AMP, CIP, Meropenem)...', autocomplete: 'off',
+      });
       searchInput.addEventListener('input', renderList);
 
       listEl = el('div', 'formulary-list');
-      sheet.appendChild(header);
-      sheet.appendChild(searchInput);
-      sheet.appendChild(listEl);
+      sheet.append(header, previewWrap, searchInput, listEl);
       modal.appendChild(sheet);
-      modal.addEventListener('click', (e) => {
-        if (e.target === modal) close();
-      });
+      modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
       document.body.appendChild(modal);
       return modal;
+    }
+
+    function renderDiscCrop(disc, state) {
+      const ctx = cropCanvas && cropCanvas.getContext ? cropCanvas.getContext('2d') : null;
+      if (!ctx) return;
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, 120, 120);
+      const img = state && state.img;
+      const rect = img && img.complete !== false
+        ? computeDiscCropRect(disc, img.naturalWidth || img.width || 0, img.naturalHeight || img.height || 0, state.ox, state.oy, state.scale)
+        : null;
+      if (rect) {
+        ctx.drawImage(img, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, 120, 120);
+        if (previewMetaEl) previewMetaEl.textContent = `Recorte 120×120 px · Halo ${disc.mm ? disc.mm.toFixed(1) : '—'} mm`;
+      } else {
+        Object.assign(ctx, { fillStyle: '#94a3b8', font: '11px sans-serif', textAlign: 'center', textBaseline: 'middle' });
+        ctx.fillText('Sin vista previa', 60, 60);
+        if (previewMetaEl) previewMetaEl.textContent = 'Sin imagen de placa disponible';
+      }
     }
 
     function renderList() {
@@ -225,6 +249,7 @@
       ensureModal();
       const disc = discs[idx];
       titleEl.textContent = `Disco #${idx + 1} (${disc.code || 'UNK'}) — ${catalog.length} fármacos`;
+      renderDiscCrop(disc, state);
       searchInput.value = '';
       modal.classList.remove('hidden');
       renderList();
@@ -262,6 +287,7 @@
     findNextUnkIndex,
     sortDiscIndicesClockwise,
     applyPanelPresetToDiscs,
+    computeDiscCropRect,
     initFormularyUI,
   };
 

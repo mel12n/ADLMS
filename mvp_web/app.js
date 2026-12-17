@@ -269,6 +269,25 @@ function loadPlate(plate) {
   img.src = plate.image;
 }
 
+function isBenchMode() {
+  return window.ADLMS_TELEMETRY_UI
+    ? window.ADLMS_TELEMETRY_UI.parseBenchCount(location.search) > 0
+    : false;
+}
+
+function showInferenceLoading(stageText) {
+  if (isBenchMode()) return;
+  const modal = $('inference-loading-modal');
+  const stageEl = $('inference-loading-stage');
+  if (stageEl && stageText) stageEl.textContent = stageText;
+  if (modal) modal.hidden = false;
+}
+
+function hideInferenceLoading() {
+  const modal = $('inference-loading-modal');
+  if (modal) modal.hidden = true;
+}
+
 async function loadUpload(file) {
   const scaler = window.ADLMS_IMAGE_SCALER;
   if (!scaler || typeof scaler.loadAndDownscaleFile !== 'function') {
@@ -336,6 +355,7 @@ async function loadUpload(file) {
   renderPanel();
 
   toast('Ejecutando YOLO11n-seg + Sobel 36 rayos...');
+  showInferenceLoading('Cargando modelo IA...');
   try {
     const router = window.ADLMS_INFERENCE_ROUTER;
     if (!router || typeof router.analyzePlate !== 'function') {
@@ -346,6 +366,7 @@ async function loadUpload(file) {
       group: state.group,
       standard: state.standard,
       dataUrl: displayThumbUrl,
+      onStage: (msg) => showInferenceLoading(msg),
     });
 
     const activeMode = data.runtime_mode || router.getActiveMode() || 'edge-wasm';
@@ -396,6 +417,8 @@ async function loadUpload(file) {
   } catch (err) {
     console.error('ADLMS inference error:', err);
     toast('Error de inferencia: verifique consola o reinicie el análisis.');
+  } finally {
+    hideInferenceLoading();
   }
 }
 
