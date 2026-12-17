@@ -21,6 +21,8 @@
   var STRIP_V_END = 0.10;
   var COARSE_ANGLES = [0, 90, 180, 270];
   var FINE_ANGLES = [30, 60, 120, 150, 210, 240, 300, 330];
+  var FINE_ANGLES_A = [30, 120, 210, 300];
+  var FINE_ANGLES_B = [60, 150, 240, 330];
   var ROTATION_ANGLES = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
   var CONFIDENCE_THRESHOLD = 0.65;
   var SINGLE_LETTER_MIN_CONF = 0.85;
@@ -552,7 +554,7 @@
       o
     );
 
-    // Pass 2: Fine 8-angle cross-disk batch [M * 8, 3, 48, 96] for unresolved 'UNK' disks only
+    // Pass 2a: First 4 fine angles [M * 4, 3, 48, 96] for unresolved 'UNK' disks
     var unresolved = [];
     for (var i = 0; i < detections.length; i++) {
       if (detections[i].code === 'UNK') {
@@ -570,10 +572,33 @@
         imgW,
         imgH,
         unresolved,
-        FINE_ANGLES,
+        FINE_ANGLES_A,
         bundle,
         o
       );
+
+      // Pass 2b: Remaining 4 fine angles [K * 4, 3, 48, 96] for disks still 'UNK'
+      var stillUnresolved = [];
+      for (var j = 0; j < unresolved.length; j++) {
+        if (unresolved[j].code === 'UNK') {
+          stillUnresolved.push(unresolved[j]);
+        }
+      }
+      if (stillUnresolved.length > 0) {
+        await runBatchedInferencePass(
+          ortObj,
+          session,
+          inputName,
+          outputName,
+          rgba,
+          imgW,
+          imgH,
+          stillUnresolved,
+          FINE_ANGLES_B,
+          bundle,
+          o
+        );
+      }
     }
 
     return detections;

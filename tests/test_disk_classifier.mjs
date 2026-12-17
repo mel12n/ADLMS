@@ -210,13 +210,19 @@ test('DISK-CLS-05: matchWhonetCode strips potency, enforces 1-letter guard, and 
               return { 'softmax_5.tmp_0': new MockTensor('float32', out, [batch, timeSteps, classes]) };
             }
 
-            // Pass 2: 1 unresolved disk * 8 fine angles = 8
-            assert.equal(runCalls, 2);
-            assert.deepEqual(feeds.x.dims, [8, 3, 48, 96]);
-            const batch = 8;
+            if (runCalls === 2) {
+              // Pass 2a: 1 unresolved disk * 4 fine angles [30,120,210,300] = 4 -> remains 'UNK'
+              assert.deepEqual(feeds.x.dims, [4, 3, 48, 96]);
+              return { 'softmax_5.tmp_0': new MockTensor('float32', new Float32Array(4 * timeSteps * classes), [4, timeSteps, classes]) };
+            }
+
+            // Pass 2b: 1 unresolved disk * 4 remaining fine angles [60,150,240,330] = 4
+            assert.equal(runCalls, 3);
+            assert.deepEqual(feeds.x.dims, [4, 3, 48, 96]);
+            const batch = 4;
             const out = new Float32Array(batch * timeSteps * classes);
-            // Unresolved disk 1, fine angle 3 (150 deg -> batch idx 3) emits "CTX300" with 0.91 confidence
-            const d1AngleOffset = 3 * timeSteps * classes;
+            // Unresolved disk 1, fine angle 1 (150 deg -> batch idx 1) emits "CTX300" with 0.91 confidence
+            const d1AngleOffset = 1 * timeSteps * classes;
             const tokens = ['C', 'T', 'X', '3', '0', '0'];
             for (let t = 0; t < timeSteps; t++) {
               out[d1AngleOffset + t * classes + charToIdx[tokens[t]]] = 0.91;
@@ -235,14 +241,14 @@ test('DISK-CLS-05: matchWhonetCode strips potency, enforces 1-letter guard, and 
   ];
   await diskClassifier.classifyDetections(mockOrt, rgba, 120, 120, dets, { breakpoints: bundle });
 
-  assert.equal(runCalls, 2);
+  assert.equal(runCalls, 3);
   assert.equal(dets[0].code, 'PTZ');
   assert.equal(dets[0].abx_code, 'PTZ');
   assert.equal(dets[0].cls_confidence, 0.93);
   assert.equal(dets[1].code, 'CTX');
   assert.equal(dets[1].abx_code, 'CTX');
   assert.equal(dets[1].cls_confidence, 0.91);
-  assert.equal(createdTensors.length, 4);
+  assert.equal(createdTensors.length, 6);
   assert.equal(createdTensors.every((t) => t.disposed), true, 'All input/output tensors must be disposed');
 
   // Failing ort.InferenceSession.create falls back to UNK gracefully
