@@ -6,10 +6,10 @@ current_phase: "2.9"
 current_phase_name: mobile plate inspector & direct touch digital caliper
 status: planning
 stopped_at: Phase 2.8 complete, ready to plan Phase 2.9
-last_updated: "2026-12-17T02:33:37.239Z"
+last_updated: "2026-12-17T02:58:25.329Z"
 last_activity: 2026-12-16
 last_activity_desc: "Completed quick task 261216-mbo: cross-platform camera capture improvements"
-state_head: a68c302bef48618ac69955f73fc4361f7098ca74
+state_head: 57632b83aea712bbe7c3fcc83a425c6e484e8bce
 progress:
   total_phases: 7
   completed_phases: 5
@@ -99,3 +99,4 @@ Last activity: 2026-12-16 - Completed quick task 261216-g6u: Actualizar ROTATION
 | 261216-mbo | Cross-platform camera capture: 1080p ideal, continuous focus, ImageCapture.takePhoto() with video fallback | 2026-12-16 | 14610b8 | [261216-mbo-implementa-las-mejoras-de-captura-de-cam](./quick/261216-mbo-implementa-las-mejoras-de-captura-de-cam/) |
 | 261216-w70 | UI mobile floating tab bar, centered UNK modal with disk crop preview, and inference loading pop-up | 2026-12-16 | 3606d6e | [261216-w70-ui-mobile-floating-tab-bar-centered-unk-](./quick/261216-w70-ui-mobile-floating-tab-bar-centered-unk-/) |
 | 261216-wjy | Skip unused CLAHE/blur when 0 detections and add postprocess sub-stage telemetry (decode_ms, cv_ms, ocr_ms) | 2026-12-16 | a68c302 | [261216-wjy-skip-unused-clahe-blur-when-0-detections](./quick/261216-wjy-skip-unused-clahe-blur-when-0-detections/) |
+| 261216-x5t | Yield paint frame before inference and stage updates so loading popup always renders on warm runs | 2026-12-16 | 57632b8 | [261216-x5t-yield-paint-frame-before-inference-and-s](./quick/261216-x5t-yield-paint-frame-before-inference-and-s/) |
