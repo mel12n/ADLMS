@@ -1399,7 +1399,7 @@ body[data-layout="single"][data-active-tab="resultados"] .device-left {
   }
 
   .stage {
-    padding: 0;
+    padding: 0 0 calc(78px + env(safe-area-inset-bottom));
     min-height: 100dvh;
     gap: 0;
   }
@@ -1407,7 +1407,7 @@ body[data-layout="single"][data-active-tab="resultados"] .device-left {
   .device {
     width: 100%;
     max-width: none;
-    height: 100dvh;
+    height: auto;
     min-height: 100dvh;
     padding: 0;
     border-radius: 0;
@@ -1416,9 +1416,10 @@ body[data-layout="single"][data-active-tab="resultados"] .device-left {
   }
 
   .screen {
-    height: 100%;
+    height: auto;
     min-height: 100dvh;
     border-radius: 0;
+    overflow: visible;
     padding-top: env(safe-area-inset-top);
   }
 
@@ -1427,10 +1428,18 @@ body[data-layout="single"][data-active-tab="resultados"] .device-left {
   }
 
   .tab-bar {
-    position: sticky;
-    bottom: 0;
-    z-index: 10;
-    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    z-index: 40;
+    max-width: 520px;
+    margin: 0 auto;
+    background: var(--surface);
+    border: 1px solid var(--hair-2);
+    border-radius: 16px;
+    padding-bottom: 6px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   }
 }
 
@@ -1554,7 +1563,7 @@ body[data-runtime="apk"] *::after {
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-start;
-    padding: 0;
+    padding: 0 0 calc(78px + env(safe-area-inset-bottom));
     gap: 0;
     min-height: 100dvh;
   }
@@ -1594,12 +1603,18 @@ body[data-runtime="apk"] *::after {
   }
 
   .device-left .tab-bar {
-    position: sticky;
-    bottom: 0;
-    z-index: 20;
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    z-index: 40;
+    max-width: 520px;
+    margin: 0 auto;
     background: var(--surface);
-    border-top: 1px solid var(--hair-2);
-    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+    border: 1px solid var(--hair-2);
+    border-radius: 16px;
+    padding-bottom: 6px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   }
 }
 
@@ -1654,8 +1669,9 @@ body[data-runtime="apk"] *::after {
   inset: 0;
   z-index: 200;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  padding: 16px;
   background: rgba(2, 6, 23, 0.78);
 }
 
@@ -1670,14 +1686,96 @@ body[data-runtime="apk"] .formulary-modal {
 
 .formulary-sheet {
   width: min(560px, 100%);
-  max-height: 82vh;
+  max-height: min(82vh, calc(100dvh - 32px));
   display: flex;
   flex-direction: column;
   background: var(--panel, #0f172a);
   border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 16px 16px 0 0;
+  border-radius: 16px;
   padding: 12px 14px 16px;
   gap: 10px;
+}
+
+.formulary-preview-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.formulary-crop-canvas {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  border: 2px solid rgba(45, 212, 191, 0.55);
+  background: #020617;
+  flex-shrink: 0;
+}
+
+.formulary-preview-meta {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+/* Inference loading pop-up (D-04) */
+.inference-loading-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(2, 6, 23, 0.82);
+}
+
+.inference-loading-modal[hidden] {
+  display: none;
+}
+
+.inference-loading-card {
+  width: min(320px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 24px 20px;
+  border-radius: 16px;
+  background: var(--panel, #0f172a);
+  border: 1px solid rgba(45, 212, 191, 0.35);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+}
+
+.inference-loading-card h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.inference-spinner {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid rgba(45, 212, 191, 0.22);
+  border-top-color: var(--accent, #2dd4bf);
+  animation: adlmsSpin 0.85s linear infinite;
+}
+
+@keyframes adlmsSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.inference-loading-stage {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 18px;
 }
 
 .formulary-header {
