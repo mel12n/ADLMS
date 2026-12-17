@@ -32,6 +32,12 @@ class EdgeAssetClient(
     ): WebResourceResponse? {
         val response = assetLoader.shouldInterceptRequest(request.url) ?: return null
         resolveMimeType(request.url.path)?.let { response.mimeType = it }
+        val headers = (response.responseHeaders?.toMutableMap() ?: mutableMapOf()).apply {
+            put("Cross-Origin-Opener-Policy", "same-origin")
+            put("Cross-Origin-Embedder-Policy", "require-corp")
+            put("Cross-Origin-Resource-Policy", "same-origin")
+        }
+        response.responseHeaders = headers
         return response
     }
 
