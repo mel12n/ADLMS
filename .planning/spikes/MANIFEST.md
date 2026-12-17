@@ -18,6 +18,13 @@ Evaluar la viabilidad, precisión (cubriendo texto invertido/rotado) y latencia 
 - Usar el diccionario real `mvp_web/breakpoints_data.js` (`aliases` + `drugs`) para normalizar siglas OCR.
 - Medir precisión real y latencia por disco/placa sobre recortes reales de placas del proyecto.
 
+### disk-angle-predictor
+Evaluar el Camino B: auto-etiquetar el ángulo `0°` de `data/disk_cls` usando `ppocr_rec.onnx` sin anotación manual, entrenar una micro-CNN (`disk_angle.onnx`, `< 1 MB`) con rotación continua `0°–360°` *on-the-fly* para predecir `(sin θ, cos θ)` y reducir las pasadas de OCR de `12` a `1–3` por disco sobre `data/Antibiogram_demo/Valid/`.
+
+**Requirements:**
+- No modificar código de producción durante el spike; todo vive en `.planning/spikes/`.
+- Medir tasa de auto-etiquetado, error angular en `val`, y comparación `OK / FP / UNK` frente al baseline de `12` ángulos en `Valid/` (`63` discos).
+
 ## Spikes
 
 | # | Idea | Name | Type | Validates | Verdict | Tags |
@@ -28,3 +35,5 @@ Evaluar la viabilidad, precisión (cubriendo texto invertido/rotado) y latencia 
 | 004 | browser-disk-ocr | disk-crop-ocr-accuracy | standard | Given recortes reales de discos de Valid, when Tesseract.js WASM evalua rotaciones 0-330 deg y cruza contra ADLMS_BREAKPOINTS, then identifica codigos canonicos EUCAST incluyendo texto invertido a 180 deg | PARTIAL | ocr, tesseract, wasm, browser, whonet |
 | 005 | browser-disk-ocr | orientation-pruning-latency | comparison | Given 21 discos reales, when se compara barrido 12 angulos vs poda 4/6 angulos + early-exit + guardia 1-letra, then latencia baja 3.7x con 0 falsos positivos pero pierde angulos oblicuos | PARTIAL | ocr, latency, orientation, early-exit |
 | 006 | browser-disk-ocr | interactive-browser-ocr-demo | standard | Given una pagina HTML interactiva con breakpoints_data.js y plates_data.js, when el usuario ejecuta OCR en navegador, then visualiza recorte rotado, texto OCR, codigo WHONET->EUCAST y log forense JSON | VALIDATED | html, ocr, tesseract, browser, demo |
+| 007 | disk-angle-predictor | auto-label-disk-angles | standard | Given 2935 train + 827 val crops en data/disk_cls, when ppocr_rec.onnx barre 24 angulos (0-345 deg) y coincide con la etiqueta de carpeta (>=0.65), then se obtienen >=1000 recortes a 0 deg sin etiquetado manual (3136 obtenidos) | VALIDATED | python, onnx, ocr, auto-labeling |
+| 008 | disk-angle-predictor | train-eval-angle-onnx | partial | Given 3136 recortes a 0 deg con rotacion continua 0-360 on-the-fly, when disk_angle.onnx (714 KB) predice (sin, cos) y ppocr_rec.onnx corre en 1-3 pasadas sobre Valid/, then reduce pasadas OCR 75-92% pero cae de 65.1% a 46.0% OK por outliers >30 deg | PARTIAL | pytorch, onnx, angle, ocr, benchmark |

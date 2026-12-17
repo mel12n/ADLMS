@@ -1,0 +1,54 @@
+{
+  "num_disks": 63,
+  "modes": [
+    {
+      "mode": "Baseline 12 angles",
+      "disks": 63,
+      "ocr_passes": 756,
+      "OK": 41,
+      "FP": 14,
+      "UNK": 8,
+      "ok_pct": 65.1,
+      "angle_ms": 0.2,
+      "ocr_ms": 1721.8,
+      "total_ms": 1723.2
+    },
+    {
+      "mode": "B1: angle_net + 1 pass",
+      "disks": 63,
+      "ocr_passes": 63,
+      "OK": 25,
+      "FP": 10,
+      "UNK": 28,
+      "ok_pct": 39.7,
+      "angle_ms": 139.7,
+      "ocr_ms": 1262.1,
+      "total_ms": 1402.5
+    },
+    {
+      "mode": "B2: angle_net + 2 passes (0, +180)",
+      "disks": 63,
+      "ocr_passes": 126,
+      "OK": 29,
+      "FP": 11,
+      "UNK": 23,
+      "ok_pct": 46.0,
+      "angle_ms": 179.4,
+      "ocr_ms": 2180.4,
+      "total_ms": 2360.6
+    },
+    {
+      "mode": "B3: angle_net + 3 passes (-15, 0, +15)",
+      "disks": 63,
+      "ocr_passes": 189,
+      "OK": 29,
+      "FP": 8,
+      "UNK": 26,
+      "ok_pct": 46.0,
+      "angle_ms": 93.8,
+      "ocr_ms": 3060.5,
+      "total_ms": 3155.0
+    }
+  ],
+  "angle_model_kb": 714.3
+}
