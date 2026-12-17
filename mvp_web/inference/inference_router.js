@@ -150,6 +150,9 @@
 
     var edgeData = await edgeDetector.runEdgeInference(img, o);
     edgeData.runtime_mode = 'edge-wasm';
+    if (edgeData.decode_ms == null) edgeData.decode_ms = 0;
+    if (edgeData.cv_ms == null) edgeData.cv_ms = 0;
+    if (edgeData.ocr_ms == null) edgeData.ocr_ms = 0;
     return edgeData;
   }
 

@@ -29,7 +29,7 @@
   function normalizeTimings(data, extras) {
     var d = data || {};
     var ex = extras || {};
-    return {
+    var out = {
       preprocessMs: num(d.preprocess_ms),
       ortInferenceMs: num(d.inference_ms),
       postprocessMs: num(d.postprocess_ms),
@@ -42,6 +42,15 @@
       run: ex.runIndex ? num(ex.runIndex) : null,
       totalRuns: ex.totalRuns ? num(ex.totalRuns) : null,
     };
+    if (
+      d.decode_ms != null || d.cv_ms != null || d.ocr_ms != null ||
+      d.decodeMs != null || d.cvMs != null || d.ocrMs != null
+    ) {
+      out.decodeMs = num(d.decode_ms != null ? d.decode_ms : d.decodeMs);
+      out.cvMs = num(d.cv_ms != null ? d.cv_ms : d.cvMs);
+      out.ocrMs = num(d.ocr_ms != null ? d.ocr_ms : d.ocrMs);
+    }
+    return out;
   }
 
   function formatEngineText(t) {
@@ -49,10 +58,16 @@
       return 'Local API \u00b7 ' + t.model + ' \u00b7 tot ' + t.totalMs + 'ms';
     }
     var flag = t.simd ? 'SIMD' : 'Scalar';
+    var dec = num(t.decodeMs);
+    var cv = num(t.cvMs);
+    var ocr = num(t.ocrMs);
+    var sub = (dec > 0 || cv > 0 || ocr > 0)
+      ? ' (dec ' + dec + '/cv ' + cv + '/ocr ' + ocr + ')'
+      : '';
     return t.model + ' \u00b7 ' + flag +
       ' | pre ' + t.preprocessMs + 'ms' +
       ' \u00b7 ort ' + t.ortInferenceMs + 'ms' +
-      ' \u00b7 post ' + t.postprocessMs + 'ms' +
+      ' \u00b7 post ' + t.postprocessMs + 'ms' + sub +
       ' \u00b7 tot ' + t.totalMs + 'ms';
   }
 

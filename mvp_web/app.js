@@ -408,7 +408,10 @@ async function loadUpload(file) {
       const label = activeMode === 'local-api'
         ? 'Local API · YOLO11n-seg'
         : `Edge WASM · ${data.model_variant || 'yolo11n_seg_416_fp32'}`;
-      engEl.textContent = `${label} (${data.inference_ms} ms)`;
+      const sub = (data.decode_ms > 0 || data.cv_ms > 0 || data.ocr_ms > 0)
+        ? ` (dec ${Math.round(data.decode_ms || 0)}/cv ${Math.round(data.cv_ms || 0)}/ocr ${Math.round(data.ocr_ms || 0)})`
+        : '';
+      engEl.textContent = `${label} (${data.inference_ms} ms)${sub}`;
     }
 
     rebuildAll();
