@@ -6,10 +6,10 @@ current_phase: "2.9"
 current_phase_name: mobile plate inspector & direct touch digital caliper
 status: planning
 stopped_at: Phase 2.8 complete, ready to plan Phase 2.9
-last_updated: "2026-12-16T19:10:01.030Z"
+last_updated: "2026-12-17T02:20:25.016Z"
 last_activity: 2026-12-16
-last_activity_desc: Completed quick task 261216-mbo: cross-platform camera capture improvements
-state_head: 14610b857cff6df168d4518355fdea7ee073795d
+last_activity_desc: "Completed quick task 261216-mbo: cross-platform camera capture improvements"
+state_head: 3606d6ed9acf3ef7585e00ba90aaa134a24b2d49
 progress:
   total_phases: 7
   completed_phases: 5
@@ -97,3 +97,4 @@ Last activity: 2026-12-16 - Completed quick task 261216-g6u: Actualizar ROTATION
 | 261216-g6u | Actualizar ROTATION_ANGLES a 12 angulos cada 30 deg en disk_classifier.js y verificar pruebas | 2026-12-16 | bf4cd05 | [261216-g6u-actualizar-rotation-angles-a-12-angulos-](./quick/261216-g6u-actualizar-rotation-angles-a-12-angulos-/) |
 | 261216-hzm | Optimizar OCR Stage 2 (37 clases podado, 4->12 coarse-to-fine, batch unico N*K) | 2026-12-16 | e7241bc | [261216-hzm-aplica-los-puntos-2-3-y-4-ocr-4-to-12-co](./quick/261216-hzm-aplica-los-puntos-2-3-y-4-ocr-4-to-12-co/) |
 | 261216-mbo | Cross-platform camera capture: 1080p ideal, continuous focus, ImageCapture.takePhoto() with video fallback | 2026-12-16 | 14610b8 | [261216-mbo-implementa-las-mejoras-de-captura-de-cam](./quick/261216-mbo-implementa-las-mejoras-de-captura-de-cam/) |
+| 261216-w70 | UI mobile floating tab bar, centered UNK modal with disk crop preview, and inference loading pop-up | 2026-12-16 | 3606d6e | [261216-w70-ui-mobile-floating-tab-bar-centered-unk-](./quick/261216-w70-ui-mobile-floating-tab-bar-centered-unk-/) |
