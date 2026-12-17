@@ -288,6 +288,17 @@ function hideInferenceLoading() {
   if (modal) modal.hidden = true;
 }
 
+function yieldForPaint() {
+  if (isBenchMode()) return Promise.resolve();
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => setTimeout(resolve, 0));
+    } else {
+      setTimeout(resolve, 16);
+    }
+  });
+}
+
 async function loadUpload(file) {
   const scaler = window.ADLMS_IMAGE_SCALER;
   if (!scaler || typeof scaler.loadAndDownscaleFile !== 'function') {
@@ -356,6 +367,7 @@ async function loadUpload(file) {
 
   toast('Ejecutando YOLO11n-seg + Sobel 36 rayos...');
   showInferenceLoading('Cargando modelo IA...');
+  if (!isBenchMode()) await yieldForPaint();
   try {
     const router = window.ADLMS_INFERENCE_ROUTER;
     if (!router || typeof router.analyzePlate !== 'function') {

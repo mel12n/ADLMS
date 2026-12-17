@@ -305,7 +305,10 @@
 
     var tInf0 = performance.now();
     try {
-      if (typeof o.onStage === 'function') o.onStage('Detectando discos y halos...');
+      if (typeof o.onStage === 'function') {
+        o.onStage('Detectando discos y halos...');
+        await new Promise(function (r) { setTimeout(r, 0); });
+      }
       var feeds = {};
       feeds[inputName] = inputTensor;
       outputs = await session.run(feeds);
@@ -430,7 +433,10 @@
       // Stage 2: 48-class YOLO11n-cls disk identification (safe fallback to 'UNK')
       var diskClassifier = (root && root.ADLMS_DISK_CLASSIFIER) || (typeof require === 'function' ? safeRequire('./disk_classifier.js') : null);
       if (diskClassifier && typeof diskClassifier.classifyDetections === 'function') {
-        if (typeof o.onStage === 'function') o.onStage('Leyendo códigos de antibióticos...');
+        if (typeof o.onStage === 'function') {
+          o.onStage('Leyendo códigos de antibióticos...');
+          await new Promise(function (r) { setTimeout(r, 0); });
+        }
         var tOcr0 = performance.now();
         try {
           await diskClassifier.classifyDetections(
