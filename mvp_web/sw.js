@@ -1,4 +1,4 @@
-const CACHE_NAME = 'deephalo-adlms-v1.13-network-first';
+const CACHE_NAME = 'deephalo-adlms-v1.14-network-first';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
