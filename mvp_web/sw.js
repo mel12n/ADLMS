@@ -1,9 +1,11 @@
-const CACHE_NAME = 'deephalo-adlms-v1.11-network-first';
+const CACHE_NAME = 'deephalo-adlms-v1.13-network-first';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './style.css',
   './app.js',
+  './formulary_ui.js',
+  './telemetry_ui.js',
   './camera_guide.js',
   './camera_capture_ui.js',
   './breakpoints_data.js',
