@@ -16,7 +16,7 @@
   var DEFAULT_MODEL_URL = './models/ppocr_rec.onnx';
   var CLOSED_MODEL_URL = './models/closed_disk_cls.onnx';
   var CLOSED_INPUT_SIZE = 64;
-  var CLOSED_CONFIDENCE_THRESHOLD = 0.50;
+  var CLOSED_CONFIDENCE_THRESHOLD = 0.65;
   var CLOSED_CLASSES = ['AK','AM','AMC','AMP','ATM','CAZ','CIP','CN','CRO','CTX','CXM','DA','E','ETP','F','FD','FEP','FOX','GM','INNER','IPM','LEV','LZD','MEM','MH','MUP','MXF','NOR','P','PRL','QD','RD','S','SAM','SXT','TE','TEC','TGC','TOB','TPZ','TZP','VA'];
   var INPUT_HEIGHT = 48;
   var INPUT_WIDTH = 96;
