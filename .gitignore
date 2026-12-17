@@ -16,6 +16,7 @@ data/splits/
 data/diskserv2_yolo/
 data/dataas_yolo/
 data/disk_cls/
+data/disk_detection/
 *.zip
 *.tar.gz
 
@@ -51,3 +52,5 @@ android/app/src/main/assets/
 android/build/
 node_modules/
 eng.traineddata
+
+.venv-train/

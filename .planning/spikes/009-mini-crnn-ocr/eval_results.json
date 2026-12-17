@@ -1,0 +1,25 @@
+{
+  "disks": 63,
+  "models": [
+    {
+      "model": "PP-OCRv3 FP32 (8.54 MB)",
+      "size_kb": 8741.9,
+      "disks": 63,
+      "OK": 41,
+      "FP": 14,
+      "UNK": 8,
+      "ok_pct": 65.1,
+      "ocr_ms": 1914.3
+    },
+    {
+      "model": "Mini-CRNN FP32 (487 KB)",
+      "size_kb": 487.2,
+      "disks": 63,
+      "OK": 23,
+      "FP": 26,
+      "UNK": 14,
+      "ok_pct": 36.5,
+      "ocr_ms": 75.4
+    }
+  ]
+}
